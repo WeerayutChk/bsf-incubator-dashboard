@@ -67,6 +67,7 @@ export default function App() {
   const [pendingCmd, setPendingCmd] = useState<PendingCommand | null>(null);
   const [wsConnected, setWsConnected] = useState(false);
   const [wsDeviceOnline, setWsDeviceOnline] = useState<boolean | null>(null);
+  const [wsDeviceLastSeenMs, setWsDeviceLastSeenMs] = useState<number>(0);
   const [wsPinConfigured, setWsPinConfigured] = useState<boolean | undefined>(undefined);
   const [pinModal, setPinModal] = useState<{ open: boolean; cmd: RemoteCommand | null; label: string }>({
     open: false,
@@ -222,6 +223,7 @@ export default function App() {
 
         const type = String(msg.type || '');
         if (typeof msg.deviceOnline === 'boolean') setWsDeviceOnline(msg.deviceOnline);
+        if (typeof msg.lastSeenMs === 'number' && msg.lastSeenMs > 0) setWsDeviceLastSeenMs(msg.lastSeenMs);
         if (typeof msg.pinConfigured === 'boolean') setWsPinConfigured(msg.pinConfigured);
 
         if (type === 'snapshot') {
@@ -387,11 +389,16 @@ export default function App() {
 
   const deviceOnline = useMemo(() => {
     if (mode === 'demo') return true;
-    if (wsConnected && wsDeviceOnline !== null) return wsDeviceOnline;
+    if (wsConnected && wsDeviceOnline !== null) {
+      if (wsDeviceOnline) return true;
+      // Grace period (8s) so a quick 1.5–3s WS reconnect doesn't flash OFFLINE or hide Wi-Fi bars
+      if (wsDeviceLastSeenMs > 0 && nowTick - wsDeviceLastSeenMs <= 8000) return true;
+      return false;
+    }
     if (!latest?.ts) return false;
     const ageSec = (nowTick - new Date(latest.ts).getTime()) / 1000;
     return ageSec <= config.offlineThresholdSec;
-  }, [latest, nowTick, config.offlineThresholdSec, mode, wsConnected, wsDeviceOnline]);
+  }, [latest, nowTick, config.offlineThresholdSec, mode, wsConnected, wsDeviceOnline, wsDeviceLastSeenMs]);
 
   const sensorOk = latest ? isValidTemp(latest.t) && isValidHum(latest.h) && latest.st !== 'SENS_ERR' : false;
   const lastValidTemp = useMemo(() => {

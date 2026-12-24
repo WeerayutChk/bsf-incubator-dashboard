@@ -353,35 +353,41 @@ export class IncubatorHub extends DurableObject<Env> {
     }
 
     const deviceSockets = this.getDeviceSockets();
-    if (deviceSockets.length === 0) {
-      return jsonRes(
-        {
-          ok: false,
-          code: 'DEVICE_OFFLINE',
-          error: 'ESP32-S3 ยังไม่ได้เชื่อมต่อ WebSocket เรียลไทม์ (ออฟไลน์ชั่วคราว)',
-        },
-        503,
-      );
-    }
-
     this.pendingCmd = { ...cleanCmd };
     this.lastRetryPushMs = nowMs;
     await this.ctx.storage.put('pendingCmd', this.pendingCmd);
-    const outbound = JSON.stringify({ type: 'cmd', cmd: cleanCmd });
+
     let delivered = false;
-    for (const ws of deviceSockets) {
-      try {
-        ws.send(outbound);
-        delivered = true;
-      } catch {
-        // ignore closed socket
+    if (deviceSockets.length > 0) {
+      const outbound = JSON.stringify({ type: 'cmd', cmd: cleanCmd });
+      for (const ws of deviceSockets) {
+        try {
+          ws.send(outbound);
+          delivered = true;
+        } catch {
+          // ignore closed socket
+        }
       }
     }
 
+    // If ESP32 is briefly reconnecting (seen within 60s), keep cmd queued so it fires immediately on reconnect!
     if (!delivered) {
-      this.pendingCmd = null;
-      await this.ctx.storage.delete('pendingCmd');
-      return jsonRes({ ok: false, code: 'DEVICE_OFFLINE', error: 'ส่งคำสั่งไป ESP32-S3 ไม่สำเร็จ' }, 503);
+      const recentlySeen = this.lastDeviceSeenMs > 0 && nowMs - this.lastDeviceSeenMs <= 60_000;
+      if (!recentlySeen) {
+        this.pendingCmd = null;
+        await this.ctx.storage.delete('pendingCmd');
+        return jsonRes(
+          {
+            ok: false,
+            code: 'DEVICE_OFFLINE',
+            error: 'ESP32-S3 ยังไม่ได้เชื่อมต่อ WebSocket เรียลไทม์ (ออฟไลน์)',
+          },
+          503,
+        );
+      }
+      const pendingView: PendingCmd = { ...cleanCmd, age_ms: 0 };
+      this.broadcastClients({ type: 'pending', pendingCmd: pendingView });
+      return jsonRes({ ok: true, delivered: false, queued: true, pendingCmd: pendingView });
     }
 
     const pendingView: PendingCmd = { ...cleanCmd, age_ms: 0 };
