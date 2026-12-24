@@ -45,6 +45,78 @@ const RANGE_BUTTONS: { id: TimeRange; label: string }[] = [
   { id: '7d', label: '7D' },
 ];
 
+interface RefLabelProps {
+  viewBox?: { x?: number; y?: number; width?: number; height?: number };
+  text: string;
+  bg: string;
+  fg: string;
+  side: 'left' | 'right' | 'insideLeft' | 'insideRight';
+  border?: string;
+}
+
+function AxisPillLabel({ viewBox, text, bg, fg, side, border }: RefLabelProps) {
+  const vx = viewBox?.x ?? 0;
+  const vy = viewBox?.y ?? 0;
+  const vw = viewBox?.width ?? 0;
+  const padX = 6;
+  const h = 20;
+  const w = Math.max(46, text.length * 6.9 + padX * 2);
+
+  let x = vx;
+  if (side === 'left') x = vx - w - 2;
+  else if (side === 'right') x = vx + vw + 2;
+  else if (side === 'insideLeft') x = vx + 6;
+  else if (side === 'insideRight') x = vx + vw - w - 6;
+
+  return (
+    <g>
+      <rect
+        x={x}
+        y={vy - h / 2}
+        width={w}
+        height={h}
+        rx={5}
+        fill={bg}
+        stroke={border ?? 'none'}
+        strokeWidth={border ? 1 : 0}
+      />
+      <text
+        x={x + w / 2}
+        y={vy + 0.5}
+        textAnchor="middle"
+        dominantBaseline="central"
+        fill={fg}
+        fontSize={10.5}
+        fontWeight={700}
+        fontFamily="JetBrains Mono, monospace"
+      >
+        {text}
+      </text>
+    </g>
+  );
+}
+
+interface EndpointDotProps {
+  cx?: number;
+  cy?: number;
+  index?: number;
+  dataLength: number;
+  color: string;
+  value?: number | null;
+}
+
+function LastPointDot({ cx, cy, index, dataLength, color, value }: EndpointDotProps) {
+  if (index !== dataLength - 1 || value === null || value === undefined || cx === undefined || cy === undefined) {
+    return null;
+  }
+  return (
+    <g>
+      <circle cx={cx} cy={cy} r={8} fill={color} opacity={0.22} />
+      <circle cx={cx} cy={cy} r={4.5} fill={color} stroke="#FFFFFF" strokeWidth={1.6} />
+    </g>
+  );
+}
+
 function CustomTooltip({
   active,
   payload,
@@ -214,7 +286,7 @@ export function HistoryChartCard({
           </div>
         ) : (
           <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={data} margin={{ top: 14, right: showH ? 12 : 28, left: showT ? -6 : 12, bottom: 10 }}>
+            <LineChart data={data} margin={{ top: 18, right: showH ? 14 : 28, left: showT ? 8 : 12, bottom: 10 }}>
               <CartesianGrid stroke="#263449" strokeDasharray="3 3" vertical={true} horizontal={true} />
               <XAxis
                 dataKey="label"
@@ -231,7 +303,7 @@ export function HistoryChartCard({
                   stroke="#F59E0B"
                   tick={{ fill: '#F59E0B', fontSize: 11, fontFamily: 'JetBrains Mono, monospace' }}
                   tickFormatter={(v: number) => `${v.toFixed(1)}`}
-                  width={46}
+                  width={56}
                   tickLine={false}
                 />
               )}
@@ -244,31 +316,87 @@ export function HistoryChartCard({
                   stroke="#38BDF8"
                   tick={{ fill: '#38BDF8', fontSize: 11, fontFamily: 'JetBrains Mono, monospace' }}
                   tickFormatter={(v: number) => `${Math.round(v)}%`}
-                  width={42}
+                  width={56}
                   tickLine={false}
                 />
               )}
               <Tooltip content={<CustomTooltip />} />
 
-              {/* Target reference lines (#64748B matches ser_hist_t_ref / ser_hist_h_ref) */}
-              {mode === 'temp' && (
+              {/* Target reference lines (horizontal setpoint lines for direct comparison) */}
+              {showT && (
                 <ReferenceLine
                   yAxisId="temp"
                   y={tSet}
-                  stroke="#64748B"
+                  stroke="#F59E0B"
+                  strokeOpacity={mode === 'both' ? 0.55 : 0.75}
                   strokeDasharray="6 4"
-                  strokeWidth={1.5}
-                  label={{ value: `SET ${tSet.toFixed(1)}°C`, position: 'top', fill: '#94A3B8', fontSize: 11 }}
+                  strokeWidth={1.4}
+                  label={
+                    <AxisPillLabel
+                      text={`SET ${tSet.toFixed(1)}°C`}
+                      bg="#0F172A"
+                      fg="#FCD34D"
+                      border="#F59E0B66"
+                      side={mode === 'temp' ? 'insideRight' : 'insideLeft'}
+                    />
+                  }
                 />
               )}
-              {mode === 'hum' && (
+              {showH && (
                 <ReferenceLine
                   yAxisId="hum"
                   y={hSet}
-                  stroke="#64748B"
+                  stroke="#06B6D4"
+                  strokeOpacity={mode === 'both' ? 0.55 : 0.75}
                   strokeDasharray="6 4"
-                  strokeWidth={1.5}
-                  label={{ value: `SET ${Math.round(hSet)}%`, position: 'top', fill: '#94A3B8', fontSize: 11 }}
+                  strokeWidth={1.4}
+                  label={
+                    <AxisPillLabel
+                      text={`SET ${Math.round(hSet)}%`}
+                      bg="#0F172A"
+                      fg="#67E8F9"
+                      border="#06B6D466"
+                      side={mode === 'hum' ? 'insideLeft' : 'insideRight'}
+                    />
+                  }
+                />
+              )}
+
+              {/* Live tracking horizontal lines + moving numeric badges on Y axes */}
+              {showT && stats.validCount > 0 && (
+                <ReferenceLine
+                  yAxisId="temp"
+                  y={curTemp}
+                  stroke="#F59E0B"
+                  strokeOpacity={0.5}
+                  strokeDasharray="2 3"
+                  strokeWidth={1.2}
+                  label={
+                    <AxisPillLabel
+                      text={`${curTemp.toFixed(1)}°C`}
+                      bg="#F59E0B"
+                      fg="#0F172A"
+                      side="left"
+                    />
+                  }
+                />
+              )}
+              {showH && stats.validCount > 0 && (
+                <ReferenceLine
+                  yAxisId="hum"
+                  y={curHum}
+                  stroke="#06B6D4"
+                  strokeOpacity={0.5}
+                  strokeDasharray="2 3"
+                  strokeWidth={1.2}
+                  label={
+                    <AxisPillLabel
+                      text={`${curHum.toFixed(1)}%`}
+                      bg="#0891B2"
+                      fg="#FFFFFF"
+                      side="right"
+                    />
+                  }
                 />
               )}
 
@@ -279,7 +407,17 @@ export function HistoryChartCard({
                   dataKey="temp"
                   stroke="#F59E0B"
                   strokeWidth={2.2}
-                  dot={false}
+                  dot={(props) => (
+                    <LastPointDot
+                      key={`t-dot-${props.index}`}
+                      cx={props.cx}
+                      cy={props.cy}
+                      index={props.index}
+                      dataLength={data.length}
+                      color="#F59E0B"
+                      value={props.payload?.temp}
+                    />
+                  )}
                   activeDot={{ r: 4.5, fill: '#F59E0B', stroke: '#FFFFFF', strokeWidth: 1.5 }}
                   isAnimationActive={false}
                   connectNulls={false}
@@ -292,7 +430,17 @@ export function HistoryChartCard({
                   dataKey="hum"
                   stroke="#06B6D4"
                   strokeWidth={2.2}
-                  dot={false}
+                  dot={(props) => (
+                    <LastPointDot
+                      key={`h-dot-${props.index}`}
+                      cx={props.cx}
+                      cy={props.cy}
+                      index={props.index}
+                      dataLength={data.length}
+                      color="#06B6D4"
+                      value={props.payload?.hum}
+                    />
+                  )}
                   activeDot={{ r: 4.5, fill: '#06B6D4', stroke: '#FFFFFF', strokeWidth: 1.5 }}
                   isAnimationActive={false}
                   connectNulls={false}
