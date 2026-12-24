@@ -557,8 +557,13 @@ export default function App() {
   const handleSaveDeviceCfg = (nextCfg: DeviceTuningConfig) => {
     setSettingsOpen(false);
     handleRequestCommand(
-      { type: 'set_cfg', cfg: nextCfg },
-      `บันทึกตั้งค่าอุปกรณ์ (T=${nextCfg.t_set.toFixed(1)}°C, H=${nextCfg.h_set}%, H=${nextCfg.hf_on}/${nextCfg.hf_rst}s · ${nextCfg.hn_on}/${nextCfg.hn_rst}s)`,
+      {
+        type: 'set_cfg',
+        cfg: {
+          ...nextCfg,
+        },
+      },
+      `บันทึกตั้งค่า (T=${nextCfg.t_set.toFixed(1)}±${nextCfg.t_hys.toFixed(1)}°C, H=${nextCfg.h_set}±${nextCfg.h_hys}%)`,
     );
   };
 

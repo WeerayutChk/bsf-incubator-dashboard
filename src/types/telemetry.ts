@@ -76,9 +76,9 @@ export const DEFAULT_DEVICE_CONFIG: DeviceTuningConfig = {
   h_roff: 60,
   hm_gap: 1.2,
   hm_rat: 0.2,
-  hm_pc: 90,
-  hm_ph: 30,
-  hm_cf: 15,
+  hm_pc: 180,
+  hm_ph: 45,
+  hm_cf: 25,
 };
 
 export type RemoteCommand =

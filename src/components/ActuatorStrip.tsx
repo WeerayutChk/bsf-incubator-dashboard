@@ -264,8 +264,8 @@ export function ActuatorStrip({
       <button
         type="button"
         onClick={onOpenSettings}
-        title="เปิดศูนย์การตั้งค่าอุปกรณ์ (ช่วงอุณหภูมิ · ฮีตเตอร์ · พ่นหมอก)"
-        aria-label="ศูนย์การตั้งค่าอุปกรณ์"
+        title="ตั้งค่าอุณหภูมิและความชื้น"
+        aria-label="ตั้งค่าอุณหภูมิและความชื้น"
         className="group col-span-2 flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-[#334155] bg-[#1E293B] px-3.5 py-3 text-left transition-all duration-150 hover:-translate-y-0.5 hover:border-[#38BDF8]/60 hover:bg-[#243247] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8] sm:px-4 md:col-span-1 xl:gap-2.5 xl:px-3"
       >
         <div className="flex min-w-0 items-center gap-3 xl:gap-2.5">
@@ -282,7 +282,7 @@ export function ActuatorStrip({
           </div>
         </div>
         <span className="shrink-0 text-[11px] font-medium text-[#94A3B8] md:hidden">
-          อุณหภูมิ · ฮีตเตอร์ · หมอก
+          อุณหภูมิ · ความชื้น
         </span>
       </button>
     </section>
