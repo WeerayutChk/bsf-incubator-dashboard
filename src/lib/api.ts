@@ -12,17 +12,46 @@ export const DEFAULT_APPS_SCRIPT_URL =
   import.meta.env.VITE_APPS_SCRIPT_URL ||
   'https://script.google.com/macros/s/AKfycbyaiIZJTV5arPVs6fK6KIirlEQD97UzPoyy4g3VBPyx2aguTXpQAuDcaDdyVf5sR7ASrw/exec';
 
+export const DEFAULT_REALTIME_URL = String(
+  import.meta.env.VITE_REALTIME_URL || 'https://bsf-incubator-hub.vrayut86.workers.dev',
+)
+  .trim()
+  .replace(/\/+$/, '');
+
 const STORAGE_KEY = 'bsf_incubator_dashboard_config_v1';
 
 export function getDefaultConfig(): DashboardConfig {
   return {
     appsScriptUrl: DEFAULT_APPS_SCRIPT_URL,
+    realtimeUrl: DEFAULT_REALTIME_URL,
     useEdgeProxy: String(import.meta.env.VITE_USE_EDGE_PROXY || 'false').toLowerCase() === 'true',
     pollIntervalMs: Number(import.meta.env.VITE_POLL_INTERVAL_MS || 15000),
     offlineThresholdSec: Number(import.meta.env.VITE_OFFLINE_THRESHOLD_SEC || 180),
     tempHys: 0.5,
     humHys: 3.0,
   };
+}
+
+export function normalizeBaseUrl(raw: string): string {
+  return raw.trim().replace(/\/+$/, '');
+}
+
+export function buildRealtimeWsUrl(baseUrl: string, path = '/ws/client'): string | null {
+  const clean = normalizeBaseUrl(baseUrl);
+  if (!clean) return null;
+  try {
+    const u = new URL(clean);
+    u.protocol = u.protocol === 'https:' ? 'wss:' : u.protocol === 'http:' ? 'ws:' : u.protocol;
+    u.pathname = `${u.pathname.replace(/\/+$/, '')}${path}`;
+    u.search = '';
+    return u.toString();
+  } catch {
+    return null;
+  }
+}
+
+export function normalizeTelemetryRow(raw: Record<string, unknown>): TelemetryPoint {
+  return normalizeRow(raw);
 }
 
 export function loadConfig(): DashboardConfig {
@@ -35,6 +64,7 @@ export function loadConfig(): DashboardConfig {
       ...defaults,
       ...saved,
       appsScriptUrl: saved.appsScriptUrl?.trim() || defaults.appsScriptUrl,
+      realtimeUrl: typeof saved.realtimeUrl === 'string' ? normalizeBaseUrl(saved.realtimeUrl) : defaults.realtimeUrl,
       pollIntervalMs: Math.max(5000, Number(saved.pollIntervalMs) || defaults.pollIntervalMs),
       offlineThresholdSec: Math.max(30, Number(saved.offlineThresholdSec) || defaults.offlineThresholdSec),
       tempHys: Math.max(0.1, Number(saved.tempHys) || defaults.tempHys),
@@ -184,8 +214,14 @@ export async function sendRemoteCommand(
   config: DashboardConfig,
   pin: string,
   cmd: RemoteCommand,
-): Promise<{ ok: boolean; pendingCmd?: PendingCommand | null; verified?: boolean }> {
-  const endpoint = config.useEdgeProxy ? '/api/command' : config.appsScriptUrl;
+): Promise<{ ok: boolean; pendingCmd?: PendingCommand | null; verified?: boolean; viaRealtime?: boolean }> {
+  const realtimeBase = normalizeBaseUrl(config.realtimeUrl);
+  const viaRealtime = Boolean(realtimeBase);
+  const endpoint = viaRealtime
+    ? `${realtimeBase}/api/command`
+    : config.useEdgeProxy
+      ? '/api/command'
+      : config.appsScriptUrl;
 
   let res: Response;
   try {
@@ -193,7 +229,7 @@ export async function sendRemoteCommand(
       method: 'POST',
       redirect: 'follow',
       headers: {
-        'Content-Type': config.useEdgeProxy ? 'application/json' : 'text/plain;charset=utf-8',
+        'Content-Type': viaRealtime || config.useEdgeProxy ? 'application/json' : 'text/plain;charset=utf-8',
         Accept: 'application/json',
       },
       body: JSON.stringify({
@@ -203,7 +239,12 @@ export async function sendRemoteCommand(
       }),
     });
   } catch {
-    throw new TelemetryFetchError('ไม่สามารถส่งคำสั่งได้ (ตรวจสอบอินเทอร์เน็ตหรือ Cloudflare Proxy)', 'NETWORK_ERROR');
+    throw new TelemetryFetchError(
+      viaRealtime
+        ? 'ไม่สามารถส่งคำสั่งไปยัง Cloudflare Realtime Hub ได้'
+        : 'ไม่สามารถส่งคำสั่งได้ (ตรวจสอบอินเทอร์เน็ตหรือ Cloudflare Proxy)',
+      'NETWORK_ERROR',
+    );
   }
 
   const text = await res.text();
@@ -233,5 +274,6 @@ export async function sendRemoteCommand(
     ok: true,
     verified: Boolean(json.verified),
     pendingCmd: (json.pendingCmd as PendingCommand | null | undefined) ?? null,
+    viaRealtime,
   };
 }

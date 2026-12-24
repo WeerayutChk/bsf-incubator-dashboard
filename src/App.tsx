@@ -9,9 +9,11 @@ import { SettingsModal } from './components/SettingsModal';
 import { PinControlModal } from './components/PinControlModal';
 import { DeviceInfoModal } from './components/DeviceInfoModal';
 import {
+  buildRealtimeWsUrl,
   fetchTelemetry,
   getSessionPin,
   loadConfig,
+  normalizeTelemetryRow,
   saveConfig,
   sendRemoteCommand,
   setSessionPin,
@@ -59,9 +61,12 @@ export default function App() {
   const [deviceInfoOpen, setDeviceInfoOpen] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
 
-  // Remote Control state
+  // Remote Control & WebSocket Realtime state
   const [sessionPin, setSessionPinState] = useState<string>(() => getSessionPin());
   const [pendingCmd, setPendingCmd] = useState<PendingCommand | null>(null);
+  const [wsConnected, setWsConnected] = useState(false);
+  const [wsDeviceOnline, setWsDeviceOnline] = useState<boolean | null>(null);
+  const [wsPinConfigured, setWsPinConfigured] = useState<boolean | undefined>(undefined);
   const [pinModal, setPinModal] = useState<{ open: boolean; cmd: RemoteCommand | null; label: string }>({
     open: false,
     cmd: null,
@@ -73,6 +78,7 @@ export default function App() {
 
   const abortRef = useRef<AbortController | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const lastLiveAppendRef = useRef<number>(0);
 
   const showToast = useCallback((kind: ToastState['kind'], text: string) => {
     setToast({ kind, text });
@@ -121,16 +127,148 @@ export default function App() {
     return () => abortRef.current?.abort();
   }, [range, config, loadData]);
 
-  // Auto-polling interval (polls faster every 3s while a remote command awaits ESP32 ack)
+  // Real-time WebSocket stream from Cloudflare Workers + Durable Objects
   useEffect(() => {
-    const interval = pendingCmd ? 3000 : config.pollIntervalMs;
+    const wsUrl = buildRealtimeWsUrl(config.realtimeUrl, '/ws/client');
+    if (!wsUrl) {
+      setWsConnected(false);
+      setWsDeviceOnline(null);
+      setWsPinConfigured(undefined);
+      return;
+    }
+
+    let closed = false;
+    let retryMs = 2000;
+    let ws: WebSocket | null = null;
+    let reconnectTimer: number | null = null;
+    let pingTimer: number | null = null;
+
+    const applyLivePoint = (raw: Record<string, unknown>, forceAppend = false) => {
+      const point = normalizeTelemetryRow(raw);
+      const now = Date.now();
+      setData((prev) => {
+        const baseRows = prev && prev.source !== 'demo-preview' ? prev.rows : [];
+        const lastRow = baseRows.length > 0 ? baseRows[baseRows.length - 1] : null;
+        const stateChanged =
+          !lastRow ||
+          lastRow.st !== point.st ||
+          lastRow.heat !== point.heat ||
+          lastRow.cool !== point.cool ||
+          lastRow.humid !== point.humid;
+        const shouldAppend = forceAppend || stateChanged || now - lastLiveAppendRef.current >= 5000;
+        const nextRows = shouldAppend
+          ? [...baseRows.slice(-499), point]
+          : baseRows.length > 0
+            ? [...baseRows.slice(0, -1), point]
+            : [point];
+        if (shouldAppend) lastLiveAppendRef.current = now;
+
+        return {
+          ok: true,
+          source: 'cloudflare-ws',
+          range,
+          totalRows: prev ? prev.totalRows + (shouldAppend ? 1 : 0) : nextRows.length,
+          returnedRows: nextRows.length,
+          latest: point,
+          rows: nextRows,
+          stats: computeStats(nextRows),
+          pinConfigured: prev?.pinConfigured,
+          pendingCmd: prev?.pendingCmd ?? null,
+          fetchedAt: point.ts,
+        };
+      });
+      setMode('live');
+      setErrorMsg(null);
+      setErrorCode(null);
+    };
+
+    const connect = () => {
+      if (closed) return;
+      ws = new WebSocket(wsUrl);
+
+      ws.onopen = () => {
+        retryMs = 2000;
+        setWsConnected(true);
+        pingTimer = window.setInterval(() => {
+          if (ws && ws.readyState === WebSocket.OPEN) ws.send('ping');
+        }, 25000);
+      };
+
+      ws.onmessage = (ev) => {
+        if (typeof ev.data !== 'string' || ev.data === 'pong') return;
+        let msg: Record<string, unknown>;
+        try {
+          msg = JSON.parse(ev.data) as Record<string, unknown>;
+        } catch {
+          return;
+        }
+
+        const type = String(msg.type || '');
+        if (typeof msg.deviceOnline === 'boolean') setWsDeviceOnline(msg.deviceOnline);
+        if (typeof msg.pinConfigured === 'boolean') setWsPinConfigured(msg.pinConfigured);
+
+        if (type === 'snapshot') {
+          if (msg.latest && typeof msg.latest === 'object') {
+            applyLivePoint(msg.latest as Record<string, unknown>, true);
+          }
+          setPendingCmd((msg.pendingCmd as PendingCommand | null | undefined) ?? null);
+        } else if (type === 'telemetry') {
+          if (msg.latest && typeof msg.latest === 'object') {
+            applyLivePoint(msg.latest as Record<string, unknown>, false);
+          }
+        } else if (type === 'pending') {
+          setPendingCmd((msg.pendingCmd as PendingCommand | null | undefined) ?? null);
+        } else if (type === 'ack') {
+          if (msg.latest && typeof msg.latest === 'object') {
+            applyLivePoint(msg.latest as Record<string, unknown>, true);
+          }
+          setPendingCmd((msg.pendingCmd as PendingCommand | null | undefined) ?? null);
+          showToast(
+            msg.ok !== false ? 'success' : 'warning',
+            msg.ok !== false
+              ? 'ESP32 ยืนยันคำสั่งเรียบร้อยแล้ว (Real-time)'
+              : String(msg.note || 'ESP32 ปฏิเสธคำสั่ง'),
+          );
+        }
+      };
+
+      ws.onclose = () => {
+        setWsConnected(false);
+        if (pingTimer) {
+          window.clearInterval(pingTimer);
+          pingTimer = null;
+        }
+        if (!closed) {
+          reconnectTimer = window.setTimeout(connect, retryMs);
+          retryMs = Math.min(retryMs * 2, 15000);
+        }
+      };
+
+      ws.onerror = () => {
+        ws?.close();
+      };
+    };
+
+    connect();
+    return () => {
+      closed = true;
+      setWsConnected(false);
+      if (pingTimer) window.clearInterval(pingTimer);
+      if (reconnectTimer) window.clearTimeout(reconnectTimer);
+      ws?.close();
+    };
+  }, [config.realtimeUrl, range, showToast]);
+
+  // Auto-polling interval (slows to 60s for history sync when WebSocket is active!)
+  useEffect(() => {
+    const interval = wsConnected ? 60000 : pendingCmd ? 3000 : config.pollIntervalMs;
     const id = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
         void loadData(range, config, mode === 'demo');
       }
     }, interval);
     return () => window.clearInterval(id);
-  }, [range, config, mode, pendingCmd, loadData]);
+  }, [range, config, mode, pendingCmd, wsConnected, loadData]);
 
   // Update relative timestamps every second
   useEffect(() => {
@@ -150,8 +288,15 @@ export default function App() {
         if (res.pendingCmd) {
           setPendingCmd(res.pendingCmd);
         }
-        showToast('success', `ส่งคำสั่ง "${label}" แล้ว — รอ ESP32 รับคำสั่ง (~1–10 วินาที)`);
-        window.setTimeout(() => void loadData(range, config, false), 2200);
+        showToast(
+          'success',
+          res.viaRealtime
+            ? `ส่งคำสั่ง "${label}" ผ่าน WebSocket แล้ว — รอ ESP32 ยืนยัน (< 1s)`
+            : `ส่งคำสั่ง "${label}" แล้ว — รอ ESP32 รับคำสั่ง (~1–10 วินาที)`,
+        );
+        if (!res.viaRealtime) {
+          window.setTimeout(() => void loadData(range, config, false), 2200);
+        }
       } catch (err) {
         const code = err instanceof TelemetryFetchError ? err.code : 'ERROR';
         const message = err instanceof Error ? err.message : 'ส่งคำสั่งไม่สำเร็จ';
@@ -179,9 +324,15 @@ export default function App() {
         showToast('warning', 'อยู่ในโหมด Preview — โปรดเชื่อม Apps Script ก่อนสั่งงานจริง');
         return;
       }
-      if (data?.pinConfigured === false) {
-        showToast('warning', 'ยังไม่ได้ตั้งค่า CONTROL_PIN ใน Script Properties ของ Apps Script');
-        setSettingsTab('script');
+      const effectivePinConfigured = wsConnected ? wsPinConfigured : data?.pinConfigured;
+      if (effectivePinConfigured === false) {
+        showToast(
+          'warning',
+          wsConnected
+            ? 'ยังไม่ได้ตั้งค่า CONTROL_PIN ใน Cloudflare Worker (wrangler secret put CONTROL_PIN)'
+            : 'ยังไม่ได้ตั้งค่า CONTROL_PIN ใน Script Properties ของ Apps Script',
+        );
+        setSettingsTab(wsConnected ? 'connection' : 'script');
         setSettingsOpen(true);
         return;
       }
@@ -192,7 +343,7 @@ export default function App() {
         setPinModal({ open: true, cmd, label });
       }
     },
-    [data?.pinConfigured, executeCommand, mode, sessionPin, showToast],
+    [data?.pinConfigured, executeCommand, mode, sessionPin, showToast, wsConnected, wsPinConfigured],
   );
 
   const handleLockPin = useCallback(() => {
@@ -206,11 +357,12 @@ export default function App() {
   const stats = useMemo(() => data?.stats ?? computeStats(rows), [data, rows]);
 
   const deviceOnline = useMemo(() => {
-    if (!latest?.ts) return false;
     if (mode === 'demo') return true;
+    if (wsConnected && wsDeviceOnline !== null) return wsDeviceOnline;
+    if (!latest?.ts) return false;
     const ageSec = (nowTick - new Date(latest.ts).getTime()) / 1000;
     return ageSec <= config.offlineThresholdSec;
-  }, [latest, nowTick, config.offlineThresholdSec, mode]);
+  }, [latest, nowTick, config.offlineThresholdSec, mode, wsConnected, wsDeviceOnline]);
 
   const sensorOk = latest ? isValidTemp(latest.t) && isValidHum(latest.h) && latest.st !== 'SENS_ERR' : false;
   const lastValidTemp = useMemo(() => {
@@ -267,6 +419,7 @@ export default function App() {
       <Header
         sensorOk={sensorOk || mode === 'demo'}
         deviceOnline={deviceOnline}
+        wsConnected={wsConnected}
         rssi={latest?.rssi ?? 0}
         fw={latest?.fw ?? ''}
         mode={mode}

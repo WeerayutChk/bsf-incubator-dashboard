@@ -1,0 +1,513 @@
+import { DurableObject } from 'cloudflare:workers';
+
+export interface Env {
+  INCUBATOR_HUB: DurableObjectNamespace<IncubatorHub>;
+  DEVICE_TOKEN?: string;
+  CONTROL_PIN?: string;
+  APPS_SCRIPT_URL?: string;
+  API_SECRET?: string;
+  MAX_PIN_FAILS?: string;
+  PIN_LOCK_SEC?: string;
+}
+
+export interface TelemetryState {
+  ts: string;
+  up: number;
+  fw: string;
+  t: number;
+  h: number;
+  t_set: number;
+  h_set: number;
+  st: string;
+  heat: number;
+  cool: number;
+  humid: number;
+  rssi: number;
+}
+
+export interface PendingCmd {
+  id: number;
+  ts: number;
+  type: 'set_run' | 'manual';
+  target?: 'heat' | 'cool' | 'humid';
+  value: 0 | 1;
+  age_ms?: number;
+}
+
+interface PinGuardState {
+  fails: number;
+  lockUntil: number;
+}
+
+const DEFAULT_APPS_SCRIPT_URL =
+  'https://script.google.com/macros/s/AKfycbyaiIZJTV5arPVs6fK6KIirlEQD97UzPoyy4g3VBPyx2aguTXpQAuDcaDdyVf5sR7ASrw/exec';
+const CMD_TTL_MS = 30_000;
+
+const CORS_HEADERS: Record<string, string> = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+};
+
+function jsonRes(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+      ...CORS_HEADERS,
+    },
+  });
+}
+
+function timingSafeEqual(a: string, b: string): boolean {
+  const enc = new TextEncoder();
+  const ab = enc.encode(a);
+  const bb = enc.encode(b);
+  if (ab.length !== bb.length) return false;
+  let diff = 0;
+  for (let i = 0; i < ab.length; i++) {
+    diff |= ab[i] ^ bb[i];
+  }
+  return diff === 0;
+}
+
+function normalizeTelemetry(raw: Record<string, unknown>): TelemetryState {
+  return {
+    ts: new Date().toISOString(),
+    up: Number(raw.up ?? 0),
+    fw: String(raw.fw ?? ''),
+    t: Number(raw.t ?? -99.9),
+    h: Number(raw.h ?? -1),
+    t_set: Number(raw.t_set ?? 28),
+    h_set: Number(raw.h_set ?? 65),
+    st: String(raw.st ?? 'IDLE'),
+    heat: raw.heat ? 1 : 0,
+    cool: raw.cool ? 1 : 0,
+    humid: raw.humid ? 1 : 0,
+    rssi: Number(raw.rssi ?? 0),
+  };
+}
+
+export class IncubatorHub extends DurableObject<Env> {
+  private latestState: TelemetryState | null = null;
+  private lastDeviceSeenMs = 0;
+  private pendingCmd: PendingCmd | null = null;
+  private pinGuard: PinGuardState = { fails: 0, lockUntil: 0 };
+  private hydrated = false;
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    // Use WebSocket Hibernation auto ping/pong for lowest duration cost on free tier
+    this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
+  }
+
+  private async ensureHydrated(): Promise<void> {
+    if (this.hydrated) return;
+    const [latest, lastSeen, pinGuard] = await Promise.all([
+      this.ctx.storage.get<TelemetryState>('latest'),
+      this.ctx.storage.get<number>('lastDeviceSeenMs'),
+      this.ctx.storage.get<PinGuardState>('pinGuard'),
+    ]);
+    this.latestState = latest ?? null;
+    this.lastDeviceSeenMs = lastSeen ?? 0;
+    this.pinGuard = pinGuard ?? { fails: 0, lockUntil: 0 };
+    this.hydrated = true;
+  }
+
+  private getDeviceSockets(): WebSocket[] {
+    return this.ctx.getWebSockets('device').filter((ws) => ws.readyState === WebSocket.READY_STATE_OPEN);
+  }
+
+  private getClientSockets(): WebSocket[] {
+    return this.ctx.getWebSockets('client').filter((ws) => ws.readyState === WebSocket.READY_STATE_OPEN);
+  }
+
+  private isDeviceConnected(): boolean {
+    return this.getDeviceSockets().length > 0;
+  }
+
+  private getActivePendingCmd(): PendingCmd | null {
+    if (!this.pendingCmd) return null;
+    const age = Date.now() - this.pendingCmd.ts;
+    if (age > CMD_TTL_MS) {
+      this.pendingCmd = null;
+      return null;
+    }
+    return { ...this.pendingCmd, age_ms: Math.max(0, Math.round(age)) };
+  }
+
+  private broadcastClients(payload: unknown): void {
+    const msg = JSON.stringify(payload);
+    for (const ws of this.getClientSockets()) {
+      try {
+        ws.send(msg);
+      } catch {
+        // Ignore broken client socket; close handler will clean up
+      }
+    }
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    await this.ensureHydrated();
+    const url = new URL(request.url);
+
+    // 1) ESP32-S3 device WebSocket endpoint (protected by DEVICE_TOKEN)
+    if (url.pathname === '/ws/device') {
+      if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
+        return jsonRes({ ok: false, error: 'Expected WebSocket upgrade' }, 426);
+      }
+      const expectedToken = (this.env.DEVICE_TOKEN || '').trim();
+      if (!expectedToken) {
+        return jsonRes({ ok: false, code: 'DEVICE_TOKEN_NOT_SET', error: 'DEVICE_TOKEN secret not configured' }, 503);
+      }
+      const token =
+        url.searchParams.get('token') ||
+        (request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '').trim();
+      if (!token || !timingSafeEqual(token, expectedToken)) {
+        return jsonRes({ ok: false, code: 'UNAUTHORIZED', error: 'Invalid device token' }, 401);
+      }
+
+      // Close stale previous device sockets so only 1 live session stays active
+      for (const oldWs of this.ctx.getWebSockets('device')) {
+        try {
+          oldWs.close(1000, 'Replaced by new device connection');
+        } catch {
+          // ignore
+        }
+      }
+
+      const pair = new WebSocketPair();
+      const [client, server] = Object.values(pair);
+      this.ctx.acceptWebSocket(server, ['device']);
+      this.lastDeviceSeenMs = Date.now();
+      await this.ctx.storage.put('lastDeviceSeenMs', this.lastDeviceSeenMs);
+
+      this.broadcastClients({
+        type: 'status',
+        deviceOnline: true,
+        lastSeenMs: this.lastDeviceSeenMs,
+      });
+
+      // Push any waiting command right away
+      const pending = this.getActivePendingCmd();
+      if (pending) {
+        try {
+          server.send(JSON.stringify({ type: 'cmd', cmd: pending }));
+        } catch {
+          // ignore
+        }
+      }
+
+      return new Response(null, { status: 101, webSocket: client });
+    }
+
+    // 2) Web Dashboard browser WebSocket endpoint (read-only live stream)
+    if (url.pathname === '/ws/client') {
+      if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
+        return jsonRes({ ok: false, error: 'Expected WebSocket upgrade' }, 426);
+      }
+      const pair = new WebSocketPair();
+      const [client, server] = Object.values(pair);
+      this.ctx.acceptWebSocket(server, ['client']);
+
+      // Send immediate snapshot so UI paints in <100ms
+      server.send(
+        JSON.stringify({
+          type: 'snapshot',
+          deviceOnline: this.isDeviceConnected(),
+          lastSeenMs: this.lastDeviceSeenMs,
+          latest: this.latestState,
+          pendingCmd: this.getActivePendingCmd(),
+          pinConfigured: Boolean((this.env.CONTROL_PIN || '').trim()),
+        }),
+      );
+
+      return new Response(null, { status: 101, webSocket: client });
+    }
+
+    // 3) Live status HTTP endpoint (useful for quick checks / fallback)
+    if (url.pathname === '/api/live' && request.method === 'GET') {
+      return jsonRes({
+        ok: true,
+        deviceOnline: this.isDeviceConnected(),
+        clients: this.getClientSockets().length,
+        lastSeenMs: this.lastDeviceSeenMs,
+        latest: this.latestState,
+        pendingCmd: this.getActivePendingCmd(),
+        pinConfigured: Boolean((this.env.CONTROL_PIN || '').trim()),
+      });
+    }
+
+    // 4) PIN-protected remote command -> pushed straight over ESP32 WebSocket
+    if (url.pathname === '/api/command' && request.method === 'POST') {
+      return this.handleCommandPost(request);
+    }
+
+    return jsonRes({ ok: false, error: 'Not found' }, 404);
+  }
+
+  private async handleCommandPost(request: Request): Promise<Response> {
+    const configuredPin = (this.env.CONTROL_PIN || '').trim();
+    if (!configuredPin) {
+      return jsonRes(
+        {
+          ok: false,
+          code: 'PIN_NOT_CONFIGURED',
+          error: 'ยังไม่ได้ตั้งค่า CONTROL_PIN (รัน wrangler secret put CONTROL_PIN)',
+        },
+        503,
+      );
+    }
+
+    const nowMs = Date.now();
+    const maxFails = Math.max(1, parseInt(this.env.MAX_PIN_FAILS || '5', 10) || 5);
+    const lockSec = Math.max(10, parseInt(this.env.PIN_LOCK_SEC || '120', 10) || 120);
+
+    if (this.pinGuard.lockUntil > nowMs) {
+      const waitSec = Math.ceil((this.pinGuard.lockUntil - nowMs) / 1000);
+      return jsonRes(
+        {
+          ok: false,
+          code: 'PIN_LOCKED',
+          error: `กรอก PIN ผิดหลายครั้ง กรุณารอ ${waitSec} วินาทีแล้วลองใหม่`,
+        },
+        429,
+      );
+    }
+
+    let body: { pin?: string; cmd?: Record<string, unknown> };
+    try {
+      body = (await request.json()) as { pin?: string; cmd?: Record<string, unknown> };
+    } catch {
+      return jsonRes({ ok: false, code: 'BAD_REQUEST', error: 'Invalid JSON body' }, 400);
+    }
+
+    const submittedPin = String(body.pin ?? '').trim();
+    if (!timingSafeEqual(submittedPin, configuredPin)) {
+      const fails = this.pinGuard.fails + 1;
+      if (fails >= maxFails) {
+        this.pinGuard = { fails: 0, lockUntil: nowMs + lockSec * 1000 };
+        await this.ctx.storage.put('pinGuard', this.pinGuard);
+        return jsonRes(
+          {
+            ok: false,
+            code: 'PIN_LOCKED',
+            error: `กรอก PIN ผิดครบ ${maxFails} ครั้ง ระบบล็อกชั่วคราว ${lockSec} วินาที`,
+          },
+          429,
+        );
+      }
+      this.pinGuard = { fails, lockUntil: 0 };
+      await this.ctx.storage.put('pinGuard', this.pinGuard);
+      return jsonRes(
+        {
+          ok: false,
+          code: 'INVALID_PIN',
+          error: `รหัส PIN ไม่ถูกต้อง (เหลือโอกาส ${maxFails - fails} ครั้ง)`,
+        },
+        401,
+      );
+    }
+
+    if (this.pinGuard.fails > 0 || this.pinGuard.lockUntil > 0) {
+      this.pinGuard = { fails: 0, lockUntil: 0 };
+      await this.ctx.storage.put('pinGuard', this.pinGuard);
+    }
+
+    const cmdIn = body.cmd || {};
+    const type = String(cmdIn.type || '');
+    if (type === 'verify_pin') {
+      return jsonRes({ ok: true, verified: true });
+    }
+
+    let cleanCmd: PendingCmd | null = null;
+    if (type === 'set_run') {
+      cleanCmd = {
+        id: nowMs,
+        ts: nowMs,
+        type: 'set_run',
+        value: cmdIn.value ? 1 : 0,
+      };
+    } else if (type === 'manual') {
+      const target = String(cmdIn.target || '');
+      if (target !== 'heat' && target !== 'cool' && target !== 'humid') {
+        return jsonRes({ ok: false, code: 'INVALID_TARGET', error: 'Invalid manual target' }, 400);
+      }
+      cleanCmd = {
+        id: nowMs,
+        ts: nowMs,
+        type: 'manual',
+        target,
+        value: cmdIn.value ? 1 : 0,
+      };
+    } else {
+      return jsonRes({ ok: false, code: 'INVALID_CMD', error: 'Unknown command type' }, 400);
+    }
+
+    const deviceSockets = this.getDeviceSockets();
+    if (deviceSockets.length === 0) {
+      return jsonRes(
+        {
+          ok: false,
+          code: 'DEVICE_OFFLINE',
+          error: 'ESP32-S3 ยังไม่ได้เชื่อมต่อ WebSocket เรียลไทม์ (ออฟไลน์ชั่วคราว)',
+        },
+        503,
+      );
+    }
+
+    this.pendingCmd = { ...cleanCmd };
+    const outbound = JSON.stringify({ type: 'cmd', cmd: cleanCmd });
+    let delivered = false;
+    for (const ws of deviceSockets) {
+      try {
+        ws.send(outbound);
+        delivered = true;
+      } catch {
+        // ignore closed socket
+      }
+    }
+
+    if (!delivered) {
+      this.pendingCmd = null;
+      return jsonRes({ ok: false, code: 'DEVICE_OFFLINE', error: 'ส่งคำสั่งไป ESP32-S3 ไม่สำเร็จ' }, 503);
+    }
+
+    const pendingView: PendingCmd = { ...cleanCmd, age_ms: 0 };
+    this.broadcastClients({ type: 'pending', pendingCmd: pendingView });
+    return jsonRes({ ok: true, delivered: true, pendingCmd: pendingView });
+  }
+
+  async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    await this.ensureHydrated();
+    const tags = this.ctx.getTags(ws);
+    if (!tags.includes('device')) return; // Browser clients are read-only on WebSocket
+
+    const text = typeof message === 'string' ? message : new TextDecoder().decode(message);
+    if (text === 'ping') {
+      try {
+        ws.send('pong');
+      } catch {
+        // ignore
+      }
+      return;
+    }
+
+    let msg: Record<string, unknown>;
+    try {
+      msg = JSON.parse(text) as Record<string, unknown>;
+    } catch {
+      return;
+    }
+
+    const nowMs = Date.now();
+    this.lastDeviceSeenMs = nowMs;
+
+    const msgType = String(msg.type || 'telemetry');
+
+    if (msgType === 'telemetry') {
+      const state = normalizeTelemetry(msg);
+      this.latestState = state;
+      await this.ctx.storage.put('latest', state);
+      await this.ctx.storage.put('lastDeviceSeenMs', nowMs);
+
+      this.broadcastClients({
+        type: 'telemetry',
+        deviceOnline: true,
+        lastSeenMs: nowMs,
+        latest: state,
+      });
+      return;
+    }
+
+    if (msgType === 'ack') {
+      const ackId = Number(msg.id ?? 0);
+      if (this.pendingCmd && ackId >= this.pendingCmd.id) {
+        this.pendingCmd = null;
+      }
+      let state: TelemetryState | null = this.latestState;
+      if (msg.state && typeof msg.state === 'object') {
+        state = normalizeTelemetry(msg.state as Record<string, unknown>);
+        this.latestState = state;
+        await this.ctx.storage.put('latest', state);
+      }
+      await this.ctx.storage.put('lastDeviceSeenMs', nowMs);
+
+      this.broadcastClients({
+        type: 'ack',
+        id: ackId,
+        ok: msg.ok !== false,
+        note: typeof msg.note === 'string' ? msg.note : '',
+        deviceOnline: true,
+        lastSeenMs: nowMs,
+        latest: state,
+        pendingCmd: this.getActivePendingCmd(),
+      });
+    }
+  }
+
+  async webSocketClose(ws: WebSocket): Promise<void> {
+    await this.ensureHydrated();
+    const tags = this.ctx.getTags(ws);
+    if (tags.includes('device')) {
+      const online = this.isDeviceConnected();
+      this.broadcastClients({
+        type: 'status',
+        deviceOnline: online,
+        lastSeenMs: this.lastDeviceSeenMs,
+      });
+    }
+  }
+
+  async webSocketError(ws: WebSocket): Promise<void> {
+    await this.webSocketClose(ws);
+  }
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url);
+
+    if (request.method === 'OPTIONS') {
+      return new Response(null, { status: 204, headers: CORS_HEADERS });
+    }
+
+    if (url.pathname === '/health') {
+      return jsonRes({ ok: true, service: 'bsf-incubator-hub' });
+    }
+
+    // Forward historical data requests to Google Apps Script (so 7-day charts & CSV keep working)
+    if (url.pathname === '/api/telemetry' && request.method === 'GET') {
+      const scriptUrl = env.APPS_SCRIPT_URL || DEFAULT_APPS_SCRIPT_URL;
+      const target = new URL(scriptUrl);
+      target.searchParams.set('action', 'data');
+      target.searchParams.set('range', (url.searchParams.get('range') || '24h').toLowerCase());
+      target.searchParams.set('limit', url.searchParams.get('limit') || '400');
+      if (env.API_SECRET) target.searchParams.set('key', env.API_SECRET);
+
+      try {
+        const res = await fetch(target.toString(), {
+          method: 'GET',
+          redirect: 'follow',
+          headers: { Accept: 'application/json' },
+        });
+        const text = await res.text();
+        return new Response(text, {
+          status: res.ok ? 200 : 502,
+          headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': 'public, s-maxage=8, stale-while-revalidate=15',
+            ...CORS_HEADERS,
+          },
+        });
+      } catch (err) {
+        return jsonRes({ ok: false, error: err instanceof Error ? err.message : String(err) }, 502);
+      }
+    }
+
+    // Route real-time WebSocket & command traffic to the singleton hub DO
+    const stub = env.INCUBATOR_HUB.get(env.INCUBATOR_HUB.idFromName('main'));
+    return stub.fetch(request);
+  },
+};

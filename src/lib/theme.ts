@@ -19,7 +19,7 @@ function rgbToHex(r: number, g: number, b: number): string {
 
 /**
  * Exact port of deltaToColor() from ESP32 ui_manager.h:
- * Green = within Target ± Hys, Orange/Red = above target, Blue/White = below target
+ * Green = approaching / within Target ± Hys, Orange/Red = above target, Blue/White = far below target
  */
 export function deltaToColor(
   delta: number,
@@ -31,11 +31,12 @@ export function deltaToColor(
 ): { r: number; g: number; b: number; hex: string } {
   const hz = hys > minHys ? hys : minHys;
   const stops: ColorStop[] = [
-    { d: -(hz + spanMax), r: 232, g: 246, b: 255 }, // ต่ำกว่าเป้ามาก : ขาวอมฟ้า
-    { d: -(hz + spanStep2), r: 125, g: 211, b: 252 }, // ต่ำกว่าเป้า     : ฟ้าอ่อน
-    { d: -(hz + spanStep1), r: 59, g: 130, b: 246 }, // เริ่มต่ำกว่าเป้า : น้ำเงิน
+    { d: -(hz + spanMax * 1.33), r: 232, g: 246, b: 255 }, // ต่ำกว่าเป้ามาก : ขาวอมฟ้า
+    { d: -(hz + spanMax), r: 125, g: 211, b: 252 }, // ต่ำกว่าเป้า     : ฟ้าอ่อน
+    { d: -(hz + spanStep2), r: 59, g: 130, b: 246 }, // ยังต่ำกว่าเป้า  : น้ำเงิน
+    { d: -(hz + spanStep1), r: 74, g: 222, b: 128 }, // ใกล้ถึงเป้า     : เขียวอ่อน (ไม่ออกน้ำเงิน)
     { d: -hz, r: 34, g: 197, b: 94 }, // ขอบล่างเป้าหมาย : เขียว
-    { d: 0, r: 52, g: 211, b: 153 }, // ตรงเป้าหมาย     : เขียวมิ้นต์
+    { d: 0, r: 34, g: 197, b: 94 }, // ตรงเป้าหมาย     : เขียวสด
     { d: hz, r: 34, g: 197, b: 94 }, // ขอบบนเป้าหมาย  : เขียว
     { d: hz + spanStep1, r: 249, g: 115, b: 22 }, // เริ่มสูงกว่าเป้า : ส้มแดง
     { d: hz + spanStep2, r: 239, g: 68, b: 68 }, // สูงกว่าเป้า     : แดง
@@ -62,7 +63,7 @@ export function deltaToColor(
       return { r, g, b: bl, hex: rgbToHex(r, g, bl) };
     }
   }
-  return { r: 52, g: 211, b: 153, hex: '#34D399' };
+  return { r: 34, g: 197, b: 94, hex: '#22C55E' };
 }
 
 /** Matches lv_color_mix(tCol, 0xFFFFFF, 110) — 110/255 ≈ 43% color, 57% white */

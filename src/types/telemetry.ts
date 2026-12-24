@@ -75,6 +75,7 @@ export type ConnectionMode = 'live' | 'demo' | 'error';
 
 export interface DashboardConfig {
   appsScriptUrl: string;
+  realtimeUrl: string;
   useEdgeProxy: boolean;
   pollIntervalMs: number;
   offlineThresholdSec: number;

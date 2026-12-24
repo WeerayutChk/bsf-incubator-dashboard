@@ -6,6 +6,7 @@ import type { ConnectionMode } from '../types/telemetry';
 interface HeaderProps {
   sensorOk: boolean;
   deviceOnline: boolean;
+  wsConnected?: boolean;
   rssi: number;
   fw: string;
   mode: ConnectionMode;
@@ -18,6 +19,7 @@ interface HeaderProps {
 export function Header({
   sensorOk,
   deviceOnline,
+  wsConnected = false,
   rssi,
   fw,
   mode,
@@ -93,7 +95,15 @@ export function Header({
               )}
             />
             <span className="hidden min-[420px]:inline">
-              {mode === 'live' ? (deviceOnline ? 'LIVE' : 'OFFLINE') : mode === 'demo' ? 'DEMO' : 'ERROR'}
+              {mode === 'live'
+                ? deviceOnline
+                  ? wsConnected
+                    ? 'LIVE WS'
+                    : 'LIVE'
+                  : 'OFFLINE'
+                : mode === 'demo'
+                  ? 'DEMO'
+                  : 'ERROR'}
             </span>
           </span>
 

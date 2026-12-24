@@ -1,0 +1,23 @@
+name = "bsf-incubator-hub"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+[durable_objects]
+bindings = [
+  { name = "INCUBATOR_HUB", class_name = "IncubatorHub" }
+]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["IncubatorHub"]
+
+[vars]
+# Optional fallback URL for historical data (/api/telemetry)
+APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyaiIZJTV5arPVs6fK6KIirlEQD97UzPoyy4g3VBPyx2aguTXpQAuDcaDdyVf5sR7ASrw/exec"
+# Maximum failed PIN attempts before 2-minute lock
+MAX_PIN_FAILS = "5"
+PIN_LOCK_SEC = "120"
+
+# Set secrets via CLI (never commit secrets here!):
+#   npx wrangler secret put DEVICE_TOKEN
+#   npx wrangler secret put CONTROL_PIN

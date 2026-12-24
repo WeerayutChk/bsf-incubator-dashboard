@@ -56,6 +56,7 @@ export function SettingsModal({
     onSave({
       ...draft,
       appsScriptUrl: draft.appsScriptUrl.trim() || getDefaultConfig().appsScriptUrl,
+      realtimeUrl: draft.realtimeUrl.trim().replace(/\/+$/, ''),
     });
     onClose();
   };
@@ -127,8 +128,24 @@ export function SettingsModal({
           {tab === 'connection' ? (
             <form id="dashboard-settings-form" onSubmit={handleSubmit} className="space-y-4">
               <div>
+                <label className="mb-1.5 block text-xs font-bold text-[#34D399]">
+                  Cloudflare Real-time Hub URL (WebSocket — แนะนำ ⚡)
+                </label>
+                <input
+                  type="url"
+                  value={draft.realtimeUrl}
+                  onChange={(e) => setDraft((d) => ({ ...d, realtimeUrl: e.target.value }))}
+                  placeholder="https://bsf-incubator-hub.<your-subdomain>.workers.dev"
+                  className="w-full rounded-xl border border-[#10B981]/40 bg-[#020617] px-3 py-2.5 font-mono text-xs text-[#F8FAFC] placeholder:text-[#475569] focus:border-[#34D399] focus:outline-none focus:ring-1 focus:ring-[#34D399]"
+                />
+                <p className="mt-1.5 text-[11px] text-[#94A3B8]">
+                  ใส่ URL จาก <code className="text-[#34D399]">web_app/worker</code> เพื่ออัปเดตสด &lt; 1 วินาที และสั่งงานทันที (เว้นว่างจะใช้ Polling จาก Google Sheet ตามเดิม)
+                </p>
+              </div>
+
+              <div>
                 <label className="mb-1.5 block text-xs font-bold text-[#CBD5E1]">
-                  Google Apps Script Web App URL
+                  Google Apps Script Web App URL (สำหรับกราฟย้อนหลัง 7 วัน)
                 </label>
                 <input
                   type="url"
