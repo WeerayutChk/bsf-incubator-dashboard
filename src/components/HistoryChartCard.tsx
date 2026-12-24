@@ -356,7 +356,7 @@ export function HistoryChartCard({
               )}
               <Tooltip content={<CustomTooltip />} />
 
-              {/* Target reference lines (horizontal setpoint lines for direct comparison) */}
+              {/* Target & live horizontal dashed lines (drawn BEHIND data curves) */}
               {showT && (
                 <ReferenceLine
                   yAxisId="temp"
@@ -365,16 +365,6 @@ export function HistoryChartCard({
                   strokeOpacity={mode === 'both' ? 0.55 : 0.75}
                   strokeDasharray="6 4"
                   strokeWidth={1.3}
-                  label={
-                    <AxisPillLabel
-                      text={isMobile ? `SET ${tSet.toFixed(1)}` : `SET ${tSet.toFixed(1)}°C`}
-                      bg="#0F172A"
-                      fg="#FCD34D"
-                      border="#F59E0B66"
-                      side={mode === 'temp' ? 'insideRight' : 'insideLeft'}
-                      compact={isMobile}
-                    />
-                  }
                 />
               )}
               {showH && (
@@ -385,20 +375,8 @@ export function HistoryChartCard({
                   strokeOpacity={mode === 'both' ? 0.55 : 0.75}
                   strokeDasharray="6 4"
                   strokeWidth={1.3}
-                  label={
-                    <AxisPillLabel
-                      text={`SET ${Math.round(hSet)}%`}
-                      bg="#0F172A"
-                      fg="#67E8F9"
-                      border="#06B6D466"
-                      side={mode === 'hum' ? 'insideLeft' : 'insideRight'}
-                      compact={isMobile}
-                    />
-                  }
                 />
               )}
-
-              {/* Live tracking horizontal lines + moving numeric badges on Y axes */}
               {showT && stats.validCount > 0 && (
                 <ReferenceLine
                   yAxisId="temp"
@@ -407,15 +385,6 @@ export function HistoryChartCard({
                   strokeOpacity={0.5}
                   strokeDasharray="2 3"
                   strokeWidth={1.1}
-                  label={
-                    <AxisPillLabel
-                      text={isMobile ? `${curTemp.toFixed(1)}°` : `${curTemp.toFixed(1)}°C`}
-                      bg="#F59E0B"
-                      fg="#0F172A"
-                      side="left"
-                      compact={isMobile}
-                    />
-                  }
                 />
               )}
               {showH && stats.validCount > 0 && (
@@ -426,15 +395,6 @@ export function HistoryChartCard({
                   strokeOpacity={0.5}
                   strokeDasharray="2 3"
                   strokeWidth={1.1}
-                  label={
-                    <AxisPillLabel
-                      text={isMobile ? `${Math.round(curHum)}%` : `${curHum.toFixed(1)}%`}
-                      bg="#0891B2"
-                      fg="#FFFFFF"
-                      side="right"
-                      compact={isMobile}
-                    />
-                  }
                 />
               )}
 
@@ -482,6 +442,78 @@ export function HistoryChartCard({
                   activeDot={{ r: 4.5, fill: '#06B6D4', stroke: '#FFFFFF', strokeWidth: 1.5 }}
                   isAnimationActive={false}
                   connectNulls={false}
+                />
+              )}
+
+              {/* SET & live value pill labels (isFront=true so lines never cover them!) */}
+              {showT && (
+                <ReferenceLine
+                  yAxisId="temp"
+                  y={tSet}
+                  stroke="none"
+                  isFront={true}
+                  label={
+                    <AxisPillLabel
+                      text={isMobile ? `SET ${tSet.toFixed(1)}` : `SET ${tSet.toFixed(1)}°C`}
+                      bg="#0F172A"
+                      fg="#FCD34D"
+                      border="#F59E0B66"
+                      side={mode === 'temp' ? 'insideRight' : 'insideLeft'}
+                      compact={isMobile}
+                    />
+                  }
+                />
+              )}
+              {showH && (
+                <ReferenceLine
+                  yAxisId="hum"
+                  y={hSet}
+                  stroke="none"
+                  isFront={true}
+                  label={
+                    <AxisPillLabel
+                      text={`SET ${Math.round(hSet)}%`}
+                      bg="#0F172A"
+                      fg="#67E8F9"
+                      border="#06B6D466"
+                      side={mode === 'hum' ? 'insideLeft' : 'insideRight'}
+                      compact={isMobile}
+                    />
+                  }
+                />
+              )}
+              {showT && stats.validCount > 0 && (
+                <ReferenceLine
+                  yAxisId="temp"
+                  y={curTemp}
+                  stroke="none"
+                  isFront={true}
+                  label={
+                    <AxisPillLabel
+                      text={isMobile ? `${curTemp.toFixed(1)}°` : `${curTemp.toFixed(1)}°C`}
+                      bg="#F59E0B"
+                      fg="#0F172A"
+                      side="left"
+                      compact={isMobile}
+                    />
+                  }
+                />
+              )}
+              {showH && stats.validCount > 0 && (
+                <ReferenceLine
+                  yAxisId="hum"
+                  y={curHum}
+                  stroke="none"
+                  isFront={true}
+                  label={
+                    <AxisPillLabel
+                      text={isMobile ? `${Math.round(curHum)}%` : `${curHum.toFixed(1)}%`}
+                      bg="#0891B2"
+                      fg="#FFFFFF"
+                      side="right"
+                      compact={isMobile}
+                    />
+                  }
                 />
               )}
             </LineChart>
