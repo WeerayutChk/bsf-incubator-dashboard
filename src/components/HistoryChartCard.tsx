@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CartesianGrid,
   Line,
@@ -172,7 +172,10 @@ function CustomTooltip({
  * - Stats Strip: NOW | SET | MIN | AVG | MAX
  * - Range selector: 1H / 6H / 24H / 7D (#0284C7 active)
  */
-export function HistoryChartCard({
+const TEMP_ACTIVE_DOT = { r: 4.5, fill: '#F59E0B', stroke: '#FFFFFF', strokeWidth: 1.5 };
+const HUM_ACTIVE_DOT = { r: 4.5, fill: '#06B6D4', stroke: '#FFFFFF', strokeWidth: 1.5 };
+
+export const HistoryChartCard = memo(function HistoryChartCard({
   rows,
   latest,
   stats,
@@ -208,7 +211,7 @@ export function HistoryChartCard({
   }, [rows, includeDate]);
 
   const tSet = latest?.t_set ?? 28;
-  const hSet = latest?.h_set ?? 65;
+  const hSet = latest?.h_set ?? 60;
 
   // Auto-scale Y axes using same padding algorithm as ui_manager.h
   const tDomain = useMemo<[number, number]>(() => {
@@ -223,7 +226,7 @@ export function HistoryChartCard({
       hi += 2;
     }
     return [Number(lo.toFixed(1)), Number(hi.toFixed(1))];
-  }, [stats, tSet]);
+  }, [stats.validCount, stats.tMin, stats.tMax, tSet]);
 
   const hDomain = useMemo<[number, number]>(() => {
     if (stats.validCount === 0) return [0, 100];
@@ -237,7 +240,45 @@ export function HistoryChartCard({
       hi = Math.min(100, hi + 5);
     }
     return [lo, hi];
-  }, [stats, hSet]);
+  }, [stats.validCount, stats.hMin, stats.hMax, hSet]);
+
+  const chartMargin = useMemo(
+    () =>
+      isMobile
+        ? { top: 8, right: showH ? 2 : 6, left: showT ? 2 : 4, bottom: 2 }
+        : { top: 18, right: showH ? 14 : 28, left: showT ? 8 : 12, bottom: 10 },
+    [isMobile, showH, showT],
+  );
+
+  const renderTempDot = useCallback(
+    (props: { cx?: number; cy?: number; index?: number; payload?: ChartDatum }) => (
+      <LastPointDot
+        key={`t-dot-${props.index}`}
+        cx={props.cx}
+        cy={props.cy}
+        index={props.index}
+        dataLength={data.length}
+        color="#F59E0B"
+        value={props.payload?.temp}
+      />
+    ),
+    [data.length],
+  );
+
+  const renderHumDot = useCallback(
+    (props: { cx?: number; cy?: number; index?: number; payload?: ChartDatum }) => (
+      <LastPointDot
+        key={`h-dot-${props.index}`}
+        cx={props.cx}
+        cy={props.cy}
+        index={props.index}
+        dataLength={data.length}
+        color="#06B6D4"
+        value={props.payload?.hum}
+      />
+    ),
+    [data.length],
+  );
 
   const curTemp = latest && isValidTemp(latest.t) ? latest.t : stats.tAvg;
   const curHum = latest && isValidHum(latest.h) ? latest.h : stats.hAvg;
@@ -299,14 +340,7 @@ export function HistoryChartCard({
           </div>
         ) : (
           <ResponsiveContainer width="100%" height="100%">
-            <LineChart
-              data={data}
-              margin={
-                isMobile
-                  ? { top: 8, right: showH ? 2 : 6, left: showT ? 2 : 4, bottom: 2 }
-                  : { top: 18, right: showH ? 14 : 28, left: showT ? 8 : 12, bottom: 10 }
-              }
-            >
+            <LineChart data={data} margin={chartMargin}>
               <CartesianGrid stroke="#263449" strokeDasharray="3 3" vertical={true} horizontal={true} />
               <XAxis
                 dataKey="label"
@@ -405,18 +439,8 @@ export function HistoryChartCard({
                   dataKey="temp"
                   stroke="#F59E0B"
                   strokeWidth={isMobile ? 1.8 : 2.2}
-                  dot={(props) => (
-                    <LastPointDot
-                      key={`t-dot-${props.index}`}
-                      cx={props.cx}
-                      cy={props.cy}
-                      index={props.index}
-                      dataLength={data.length}
-                      color="#F59E0B"
-                      value={props.payload?.temp}
-                    />
-                  )}
-                  activeDot={{ r: 4.5, fill: '#F59E0B', stroke: '#FFFFFF', strokeWidth: 1.5 }}
+                  dot={renderTempDot}
+                  activeDot={TEMP_ACTIVE_DOT}
                   isAnimationActive={false}
                   connectNulls={false}
                 />
@@ -428,18 +452,8 @@ export function HistoryChartCard({
                   dataKey="hum"
                   stroke="#06B6D4"
                   strokeWidth={isMobile ? 1.8 : 2.2}
-                  dot={(props) => (
-                    <LastPointDot
-                      key={`h-dot-${props.index}`}
-                      cx={props.cx}
-                      cy={props.cy}
-                      index={props.index}
-                      dataLength={data.length}
-                      color="#06B6D4"
-                      value={props.payload?.hum}
-                    />
-                  )}
-                  activeDot={{ r: 4.5, fill: '#06B6D4', stroke: '#FFFFFF', strokeWidth: 1.5 }}
+                  dot={renderHumDot}
+                  activeDot={HUM_ACTIVE_DOT}
                   isAnimationActive={false}
                   connectNulls={false}
                 />
@@ -590,4 +604,4 @@ export function HistoryChartCard({
       </div>
     </section>
   );
-}
+});

@@ -35,11 +35,59 @@ import type {
   DeviceTuningConfig,
   PendingCommand,
   RemoteCommand,
+  TelemetryPoint,
   TelemetryResponse,
   TimeRange,
 } from './types/telemetry';
 
 const SHEET_URL = 'https://docs.google.com/spreadsheets/d/1e8HxbORsqzO6D2Q5c2klPxrFSKYKM7Bogkzkj6dAGkA/edit';
+const RANGE_MS: Record<TimeRange, number> = {
+  '1h': 60 * 60 * 1000,
+  '6h': 6 * 60 * 60 * 1000,
+  '24h': 24 * 60 * 60 * 1000,
+  '7d': 7 * 24 * 60 * 60 * 1000,
+};
+
+function rowTimeMs(r: TelemetryPoint): number {
+  const t = Date.parse(r.ts);
+  return Number.isFinite(t) ? t : NaN;
+}
+
+function mergeTelemetryRows(
+  baseRows: TelemetryPoint[],
+  extraRows: TelemetryPoint[],
+  targetRange: TimeRange,
+  maxRows = 500,
+): TelemetryPoint[] {
+  const bySecond = new Map<number, { tMs: number; row: TelemetryPoint }>();
+  let anchorMs = 0;
+
+  const push = (row: TelemetryPoint) => {
+    const tMs = rowTimeMs(row);
+    if (!Number.isFinite(tMs)) return;
+    if (tMs > anchorMs) anchorMs = tMs;
+    const key = Math.floor(tMs / 1000);
+    bySecond.set(key, { tMs, row });
+  };
+
+  for (const r of baseRows) push(r);
+  for (const r of extraRows) push(r);
+
+  if (bySecond.size === 0) return [];
+  const cutoff = anchorMs - RANGE_MS[targetRange];
+
+  const sorted = Array.from(bySecond.values())
+    .filter((entry) => entry.tMs >= cutoff)
+    .sort((a, b) => a.tMs - b.tMs)
+    .map((entry) => entry.row);
+
+  return sorted.length > maxRows ? sorted.slice(-maxRows) : sorted;
+}
+
+function sameCfg(a: DeviceTuningConfig | null, b: DeviceTuningConfig): boolean {
+  if (!a) return false;
+  return JSON.stringify(a) === JSON.stringify(b);
+}
 
 interface ToastState {
   kind: 'success' | 'warning' | 'error';
@@ -49,7 +97,7 @@ interface ToastState {
 export default function App() {
   const [config] = useState<DashboardConfig>(() => loadConfig());
   const [deviceCfg, setDeviceCfg] = useState<DeviceTuningConfig | null>(null);
-  const [range, setRange] = useState<TimeRange>('24h');
+  const [range, setRange] = useState<TimeRange>('1h');
   const [chartMode, setChartMode] = useState<ChartMode>('both');
 
   const [data, setData] = useState<TelemetryResponse | null>(null);
@@ -82,6 +130,8 @@ export default function App() {
   const toastTimerRef = useRef<number | null>(null);
   const lastLiveAppendRef = useRef<number>(0);
   const wsConnectedRef = useRef<boolean>(false);
+  const rangeRef = useRef<TimeRange>(range);
+  rangeRef.current = range;
 
   const showToast = useCallback((kind: ToastState['kind'], text: string) => {
     setToast({ kind, text });
@@ -98,18 +148,45 @@ export default function App() {
 
       try {
         const res = await fetchTelemetry(cfg, targetRange, 400, ctrl.signal);
+        if (abortRef.current !== ctrl) return;
         setData((prev) => {
-          // When WebSocket is live, keep live latest state instead of overwriting with older Sheet row
-          if (wsConnectedRef.current && prev?.source === 'cloudflare-ws' && prev.latest) {
-            return {
-              ...res,
-              source: 'cloudflare-ws',
-              latest: prev.latest,
-              rows: res.rows.length > 0 ? [...res.rows.slice(0, -1), prev.latest] : [prev.latest],
-              stats: computeStats(res.rows.length > 0 ? [...res.rows.slice(0, -1), prev.latest] : [prev.latest]),
-            };
-          }
-          return res;
+          const prevIsReal = Boolean(prev && prev.source !== 'demo-preview');
+          const prevLatestMs = prevIsReal && prev?.latest ? rowTimeMs(prev.latest) : NaN;
+          const resLatestMs = res.latest ? rowTimeMs(res.latest) : NaN;
+          const keepPrevLatest =
+            prevIsReal &&
+            prev?.latest &&
+            Number.isFinite(prevLatestMs) &&
+            (!Number.isFinite(resLatestMs) || prevLatestMs >= resLatestMs);
+
+          const mergedLatest = keepPrevLatest ? prev!.latest : res.latest;
+
+          // Keep any newer live WS points so 60s Sheet sync never drops tail points or snaps backward
+          const lastSheetMs = res.rows.length > 0 ? rowTimeMs(res.rows[res.rows.length - 1]) : -Infinity;
+          const newerLiveRows =
+            prevIsReal && prev
+              ? prev.rows.filter((r) => {
+                  const tMs = rowTimeMs(r);
+                  return Number.isFinite(tMs) && tMs > lastSheetMs;
+                })
+              : [];
+
+          const mergedRows = mergeTelemetryRows(
+            res.rows,
+            mergedLatest ? [...newerLiveRows, mergedLatest] : newerLiveRows,
+            targetRange,
+            500,
+          );
+
+          return {
+            ...res,
+            source: wsConnectedRef.current && keepPrevLatest ? 'cloudflare-ws' : res.source,
+            range: targetRange,
+            latest: mergedLatest,
+            rows: mergedRows,
+            returnedRows: mergedRows.length,
+            stats: computeStats(mergedRows),
+          };
         });
         setMode('live');
         setErrorMsg(null);
@@ -162,28 +239,57 @@ export default function App() {
 
     const applyLivePoint = (raw: Record<string, unknown>, forceAppend = false) => {
       const point = normalizeTelemetryRow(raw);
+      const pointMs = rowTimeMs(point);
       const now = Date.now();
+      const activeRange = rangeRef.current;
+
       setData((prev) => {
         const baseRows = prev && prev.source !== 'demo-preview' ? prev.rows : [];
         const lastRow = baseRows.length > 0 ? baseRows[baseRows.length - 1] : null;
+        const lastMs = lastRow ? rowTimeMs(lastRow) : NaN;
+
+        // Prevent reconnect snapshots or duplicate timestamps from creating backward zigzags
+        if (lastRow && Number.isFinite(pointMs) && Number.isFinite(lastMs) && pointMs < lastMs) {
+          return prev!;
+        }
+        const sameSecond =
+          lastRow && Number.isFinite(pointMs) && Number.isFinite(lastMs) && Math.floor(pointMs / 1000) === Math.floor(lastMs / 1000);
+
         const stateChanged =
           !lastRow ||
           lastRow.st !== point.st ||
           lastRow.heat !== point.heat ||
           lastRow.cool !== point.cool ||
           lastRow.humid !== point.humid;
-        const shouldAppend = forceAppend || stateChanged || now - lastLiveAppendRef.current >= 5000;
-        const nextRows = shouldAppend
-          ? [...baseRows.slice(-499), point]
+        const shouldAppend = !sameSecond && (forceAppend || stateChanged || now - lastLiveAppendRef.current >= 5000);
+
+        const anchorMs = Number.isFinite(pointMs) ? Math.max(pointMs, Number.isFinite(lastMs) ? lastMs : 0) : now;
+        const cutoff = anchorMs - RANGE_MS[activeRange];
+        let nextRows = shouldAppend
+          ? [...baseRows, point]
           : baseRows.length > 0
             ? [...baseRows.slice(0, -1), point]
             : [point];
+
+        // Keep buffer strictly inside the active range window
+        if (nextRows.length > 0) {
+          const firstValidIdx = nextRows.findIndex((r) => {
+            const tMs = rowTimeMs(r);
+            return Number.isFinite(tMs) && tMs >= cutoff;
+          });
+          if (firstValidIdx > 0) {
+            nextRows = nextRows.slice(firstValidIdx);
+          }
+          if (nextRows.length > 500) {
+            nextRows = nextRows.slice(-500);
+          }
+        }
         if (shouldAppend) lastLiveAppendRef.current = now;
 
         return {
           ok: true,
           source: 'cloudflare-ws',
-          range,
+          range: activeRange,
           totalRows: prev ? prev.totalRows + (shouldAppend ? 1 : 0) : nextRows.length,
           returnedRows: nextRows.length,
           latest: point,
@@ -228,15 +334,17 @@ export default function App() {
 
         if (type === 'snapshot') {
           if (msg.latest && typeof msg.latest === 'object') {
-            applyLivePoint(msg.latest as Record<string, unknown>, true);
+            applyLivePoint(msg.latest as Record<string, unknown>, false);
           }
           if (msg.cfg && typeof msg.cfg === 'object') {
-            setDeviceCfg(msg.cfg as DeviceTuningConfig);
+            const nextCfg = msg.cfg as DeviceTuningConfig;
+            setDeviceCfg((prev) => (sameCfg(prev, nextCfg) ? prev : nextCfg));
           }
           setPendingCmd((msg.pendingCmd as PendingCommand | null | undefined) ?? null);
         } else if (type === 'cfg') {
           if (msg.cfg && typeof msg.cfg === 'object') {
-            setDeviceCfg(msg.cfg as DeviceTuningConfig);
+            const nextCfg = msg.cfg as DeviceTuningConfig;
+            setDeviceCfg((prev) => (sameCfg(prev, nextCfg) ? prev : nextCfg));
           }
         } else if (type === 'telemetry') {
           if (msg.latest && typeof msg.latest === 'object') {
@@ -249,7 +357,8 @@ export default function App() {
             applyLivePoint(msg.latest as Record<string, unknown>, true);
           }
           if (msg.cfg && typeof msg.cfg === 'object') {
-            setDeviceCfg(msg.cfg as DeviceTuningConfig);
+            const nextCfg = msg.cfg as DeviceTuningConfig;
+            setDeviceCfg((prev) => (sameCfg(prev, nextCfg) ? prev : nextCfg));
           }
           setPendingCmd((msg.pendingCmd as PendingCommand | null | undefined) ?? null);
           showToast(
@@ -288,7 +397,7 @@ export default function App() {
       if (reconnectTimer) window.clearTimeout(reconnectTimer);
       ws?.close();
     };
-  }, [config.realtimeUrl, range, showToast]);
+  }, [config.realtimeUrl, showToast]);
 
   // Safety timeout: never leave action buttons spinning forever if ESP32 doesn't ack
   useEffect(() => {
@@ -392,8 +501,8 @@ export default function App() {
   }, [showToast]);
 
   const latest = data?.latest ?? null;
-  const rows = data?.rows ?? [];
-  const stats = useMemo(() => data?.stats ?? computeStats(rows), [data, rows]);
+  const rows = useMemo(() => data?.rows ?? [], [data?.rows]);
+  const stats = useMemo(() => data?.stats ?? computeStats(rows), [data?.stats, rows]);
 
   const deviceOnline = useMemo(() => {
     if (mode === 'demo') return true;
