@@ -94,3 +94,8 @@
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
+
+/* Cache-bust stylesheet hash after removing _redirects catch-all */
+:root {
+  color-scheme: dark;
+}

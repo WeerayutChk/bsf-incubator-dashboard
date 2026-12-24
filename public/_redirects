@@ -1,1 +1,3 @@
-/* /index.html 200
+# Cloudflare Pages handles SPA fallback automatically when no 404.html exists.
+# Do NOT add "/* /index.html 200" here, or missing /assets/*.css will return text/html
+# with HTTP 200 and get cached immutably for 1 year (causing unstyled pages after deploys).
