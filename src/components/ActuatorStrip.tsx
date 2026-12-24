@@ -1,16 +1,31 @@
-import { Droplets, Flame, Pause, Play, Snowflake, Wifi } from 'lucide-react';
+import { Droplets, Flame, Loader2, Lock, Pause, Play, Snowflake, Wifi } from 'lucide-react';
 import { cn } from '../lib/cn';
 import { formatUptime, getWifiBars } from '../lib/theme';
-import type { TelemetryPoint, TelemetryStats } from '../types/telemetry';
+import type { PendingCommand, RemoteCommand, TelemetryPoint, TelemetryStats } from '../types/telemetry';
 
 interface ActuatorStripProps {
   latest: TelemetryPoint | null;
   stats: TelemetryStats;
   deviceOnline: boolean;
   isDemo: boolean;
+  pendingCmd: PendingCommand | null;
+  hasSessionPin: boolean;
+  onSendCommand: (cmd: RemoteCommand, label: string) => void;
+  onOpenDeviceInfo: () => void;
+  onBlockedManual: () => void;
 }
 
-export function ActuatorStrip({ latest, stats, deviceOnline, isDemo }: ActuatorStripProps) {
+export function ActuatorStrip({
+  latest,
+  stats,
+  deviceOnline,
+  isDemo,
+  pendingCmd,
+  hasSessionPin,
+  onSendCommand,
+  onOpenDeviceInfo,
+  onBlockedManual,
+}: ActuatorStripProps) {
   const state = latest?.st ?? 'PAUSED';
   const isRunning = state !== 'PAUSED' && state !== 'SENS_ERR' && state !== 'TEST' && latest !== null;
   const heatOn = Boolean(latest?.heat);
@@ -19,32 +34,69 @@ export function ActuatorStrip({ latest, stats, deviceOnline, isDemo }: ActuatorS
   const rssi = latest?.rssi ?? 0;
   const wifi = getWifiBars(rssi, isDemo || deviceOnline);
 
+  const isPendingSystem = pendingCmd?.type === 'set_run';
+  const isPendingHeat = pendingCmd?.type === 'manual' && pendingCmd.target === 'heat';
+  const isPendingCool = pendingCmd?.type === 'manual' && pendingCmd.target === 'cool';
+  const isPendingHumid = pendingCmd?.type === 'manual' && pendingCmd.target === 'humid';
+
+  const handleSystemClick = () => {
+    const nextRun = !isRunning;
+    onSendCommand(
+      { type: 'set_run', value: nextRun ? 1 : 0 },
+      nextRun ? 'SYSTEM → RUNNING (เริ่มทำงานอัตโนมัติ)' : 'SYSTEM → PAUSED (หยุดชั่วคราว)',
+    );
+  };
+
+  const handleManualClick = (target: 'heat' | 'cool' | 'humid', currentOn: boolean) => {
+    if (isRunning) {
+      onBlockedManual();
+      return;
+    }
+    const nextOn = !currentOn;
+    const names = { heat: 'HEATER', cool: 'COMPRESSOR', humid: 'HUMIDIFIER' };
+    onSendCommand(
+      { type: 'manual', target, value: nextOn ? 1 : 0 },
+      `MANUAL ${names[target]} → ${nextOn ? 'ON' : 'OFF'}`,
+    );
+  };
+
   return (
     <section
-      aria-label="สถานะการทำงานของอุปกรณ์"
+      aria-label="ปุ่มควบคุมและสถานะการทำงานของอุปกรณ์"
       className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-5"
     >
-      {/* System Mode (matches btn_run green RUNNING / red PAUSED) */}
-      <div
+      {/* 1. System Mode Button (RUNNING / PAUSED) */}
+      <button
+        type="button"
+        onClick={handleSystemClick}
+        disabled={Boolean(pendingCmd)}
+        title={isRunning ? 'กดเพื่อหยุดระบบชั่วคราว (PAUSED)' : 'กดเพื่อเริ่มระบบอัตโนมัติ (RUNNING)'}
         className={cn(
-          'col-span-2 flex items-center justify-between gap-3 rounded-xl border px-4 py-3.5 transition-colors lg:col-span-1',
+          'group col-span-2 flex cursor-pointer items-center justify-between gap-3 rounded-xl border px-4 py-3.5 text-left transition-all duration-150 hover:-translate-y-0.5 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8] disabled:cursor-wait disabled:opacity-80 lg:col-span-1',
           isRunning
-            ? 'border-[#10B981]/50 bg-[#10B981]/15'
-            : 'border-[#EF4444]/50 bg-[#EF4444]/15',
+            ? 'border-[#10B981]/50 bg-[#10B981]/15 hover:border-[#10B981] hover:bg-[#10B981]/22'
+            : 'border-[#EF4444]/50 bg-[#EF4444]/15 hover:border-[#EF4444] hover:bg-[#EF4444]/22',
         )}
       >
         <div className="flex min-w-0 items-center gap-3">
           <div
             className={cn(
-              'flex size-10 shrink-0 items-center justify-center rounded-xl text-white shadow-sm',
+              'flex size-10 shrink-0 items-center justify-center rounded-xl text-white shadow-sm transition-transform group-hover:scale-105',
               isRunning ? 'bg-[#10B981]' : 'bg-[#EF4444]',
             )}
           >
-            {isRunning ? <Play className="size-5 fill-current" /> : <Pause className="size-5 fill-current" />}
+            {isPendingSystem ? (
+              <Loader2 className="size-5 animate-spin" />
+            ) : isRunning ? (
+              <Play className="size-5 fill-current" />
+            ) : (
+              <Pause className="size-5 fill-current" />
+            )}
           </div>
           <div className="min-w-0">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#94A3B8]">
+            <p className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-[#94A3B8]">
               SYSTEM
+              {!hasSessionPin && !isDemo && <Lock className="size-2.5 opacity-70" />}
             </p>
             <p
               className={cn(
@@ -52,31 +104,42 @@ export function ActuatorStrip({ latest, stats, deviceOnline, isDemo }: ActuatorS
                 isRunning ? 'text-[#34D399]' : 'text-[#F87171]',
               )}
             >
-              {isRunning ? 'RUNNING' : state === 'SENS_ERR' ? 'SENS ERR' : 'PAUSED'}
+              {isPendingSystem
+                ? 'กำลังส่ง...'
+                : isRunning
+                  ? 'RUNNING'
+                  : state === 'SENS_ERR'
+                    ? 'SENS ERR'
+                    : 'PAUSED'}
             </p>
           </div>
         </div>
         <span className="shrink-0 font-mono text-[11px] font-semibold text-[#CBD5E1] tabular-nums lg:hidden">
           UP {formatUptime(latest?.up ?? 0)}
         </span>
-      </div>
+      </button>
 
-      {/* Heater Relay */}
-      <div
+      {/* 2. Heater Relay Button */}
+      <button
+        type="button"
+        onClick={() => handleManualClick('heat', heatOn)}
+        disabled={Boolean(pendingCmd)}
+        title={isRunning ? 'ต้องกด PAUSED ที่ SYSTEM ก่อนเพื่อทดสอบรีเลย์' : 'กดเพื่อสลับ Heater ON/OFF'}
         className={cn(
-          'flex items-center gap-3 rounded-xl border px-3.5 py-3 transition-all sm:px-4',
+          'group flex cursor-pointer items-center gap-3 rounded-xl border px-3.5 py-3 text-left transition-all duration-150 hover:-translate-y-0.5 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C] disabled:cursor-wait disabled:opacity-80 sm:px-4',
           heatOn
-            ? 'border-[#EA580C]/60 bg-[#EA580C]/15 shadow-sm shadow-[#EA580C]/10'
-            : 'border-[#334155] bg-[#1E293B]',
+            ? 'border-[#EA580C]/70 bg-[#EA580C]/15 shadow-sm shadow-[#EA580C]/10 hover:border-[#EA580C]'
+            : 'border-[#334155] bg-[#1E293B] hover:border-[#EA580C]/60 hover:bg-[#243247]',
+          isRunning && 'opacity-90',
         )}
       >
         <div
           className={cn(
             'flex size-10 shrink-0 items-center justify-center rounded-xl transition-colors',
-            heatOn ? 'animate-esp-peltier bg-[#EA580C] text-white' : 'bg-[#0F172A] text-[#64748B]',
+            heatOn ? 'animate-esp-peltier bg-[#EA580C] text-white' : 'bg-[#0F172A] text-[#64748B] group-hover:text-[#FB923C]',
           )}
         >
-          <Flame className="size-5" />
+          {isPendingHeat ? <Loader2 className="size-5 animate-spin text-[#FB923C]" /> : <Flame className="size-5" />}
         </div>
         <div className="min-w-0 flex-1">
           <p className="text-[11px] font-semibold uppercase tracking-wider text-[#94A3B8]">
@@ -84,31 +147,36 @@ export function ActuatorStrip({ latest, stats, deviceOnline, isDemo }: ActuatorS
           </p>
           <div className="flex items-baseline justify-between gap-1">
             <span className={cn('text-sm font-extrabold sm:text-base', heatOn ? 'text-[#FB923C]' : 'text-[#CBD5E1]')}>
-              {heatOn ? 'ON' : state === 'HEAT_REST' ? 'REST' : 'OFF'}
+              {isPendingHeat ? '...' : heatOn ? 'ON' : state === 'HEAT_REST' ? 'REST' : 'OFF'}
             </span>
             <span className="font-mono text-[11px] text-[#94A3B8] tabular-nums">
               {stats.heatPct.toFixed(0)}%
             </span>
           </div>
         </div>
-      </div>
+      </button>
 
-      {/* Compressor / Cool Relay */}
-      <div
+      {/* 3. Compressor / Cool Relay Button */}
+      <button
+        type="button"
+        onClick={() => handleManualClick('cool', coolOn)}
+        disabled={Boolean(pendingCmd)}
+        title={isRunning ? 'ต้องกด PAUSED ที่ SYSTEM ก่อนเพื่อทดสอบรีเลย์' : 'กดเพื่อสลับ Compressor ON/OFF'}
         className={cn(
-          'flex items-center gap-3 rounded-xl border px-3.5 py-3 transition-all sm:px-4',
+          'group flex cursor-pointer items-center gap-3 rounded-xl border px-3.5 py-3 text-left transition-all duration-150 hover:-translate-y-0.5 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0284C7] disabled:cursor-wait disabled:opacity-80 sm:px-4',
           coolOn
-            ? 'border-[#0284C7]/60 bg-[#0284C7]/15 shadow-sm shadow-[#0284C7]/10'
-            : 'border-[#334155] bg-[#1E293B]',
+            ? 'border-[#0284C7]/70 bg-[#0284C7]/15 shadow-sm shadow-[#0284C7]/10 hover:border-[#0284C7]'
+            : 'border-[#334155] bg-[#1E293B] hover:border-[#0284C7]/60 hover:bg-[#243247]',
+          isRunning && 'opacity-90',
         )}
       >
         <div
           className={cn(
             'flex size-10 shrink-0 items-center justify-center rounded-xl transition-colors',
-            coolOn ? 'animate-esp-peltier bg-[#0284C7] text-white' : 'bg-[#0F172A] text-[#64748B]',
+            coolOn ? 'animate-esp-peltier bg-[#0284C7] text-white' : 'bg-[#0F172A] text-[#64748B] group-hover:text-[#38BDF8]',
           )}
         >
-          <Snowflake className="size-5" />
+          {isPendingCool ? <Loader2 className="size-5 animate-spin text-[#38BDF8]" /> : <Snowflake className="size-5" />}
         </div>
         <div className="min-w-0 flex-1">
           <p className="text-[11px] font-semibold uppercase tracking-wider text-[#94A3B8]">
@@ -116,31 +184,36 @@ export function ActuatorStrip({ latest, stats, deviceOnline, isDemo }: ActuatorS
           </p>
           <div className="flex items-baseline justify-between gap-1">
             <span className={cn('text-sm font-extrabold sm:text-base', coolOn ? 'text-[#38BDF8]' : 'text-[#CBD5E1]')}>
-              {coolOn ? 'ON' : 'OFF'}
+              {isPendingCool ? '...' : coolOn ? 'ON' : 'OFF'}
             </span>
             <span className="font-mono text-[11px] text-[#94A3B8] tabular-nums">
               {stats.coolPct.toFixed(0)}%
             </span>
           </div>
         </div>
-      </div>
+      </button>
 
-      {/* Humidifier Relay */}
-      <div
+      {/* 4. Humidifier Relay Button */}
+      <button
+        type="button"
+        onClick={() => handleManualClick('humid', humidOn)}
+        disabled={Boolean(pendingCmd)}
+        title={isRunning ? 'ต้องกด PAUSED ที่ SYSTEM ก่อนเพื่อทดสอบรีเลย์' : 'กดเพื่อสลับเครื่องพ่นหมอก ON/OFF'}
         className={cn(
-          'flex items-center gap-3 rounded-xl border px-3.5 py-3 transition-all sm:px-4',
+          'group flex cursor-pointer items-center gap-3 rounded-xl border px-3.5 py-3 text-left transition-all duration-150 hover:-translate-y-0.5 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0891B2] disabled:cursor-wait disabled:opacity-80 sm:px-4',
           humidOn
-            ? 'border-[#0891B2]/60 bg-[#0891B2]/15 shadow-sm shadow-[#0891B2]/10'
-            : 'border-[#334155] bg-[#1E293B]',
+            ? 'border-[#0891B2]/70 bg-[#0891B2]/15 shadow-sm shadow-[#0891B2]/10 hover:border-[#0891B2]'
+            : 'border-[#334155] bg-[#1E293B] hover:border-[#0891B2]/60 hover:bg-[#243247]',
+          isRunning && 'opacity-90',
         )}
       >
         <div
           className={cn(
             'flex size-10 shrink-0 items-center justify-center rounded-xl transition-colors',
-            humidOn ? 'animate-esp-humid bg-[#0891B2] text-white' : 'bg-[#0F172A] text-[#64748B]',
+            humidOn ? 'animate-esp-humid bg-[#0891B2] text-white' : 'bg-[#0F172A] text-[#64748B] group-hover:text-[#22D3EE]',
           )}
         >
-          <Droplets className="size-5" />
+          {isPendingHumid ? <Loader2 className="size-5 animate-spin text-[#22D3EE]" /> : <Droplets className="size-5" />}
         </div>
         <div className="min-w-0 flex-1">
           <p className="text-[11px] font-semibold uppercase tracking-wider text-[#94A3B8]">
@@ -148,20 +221,25 @@ export function ActuatorStrip({ latest, stats, deviceOnline, isDemo }: ActuatorS
           </p>
           <div className="flex items-baseline justify-between gap-1">
             <span className={cn('text-sm font-extrabold sm:text-base', humidOn ? 'text-[#22D3EE]' : 'text-[#CBD5E1]')}>
-              {humidOn ? 'ON' : 'OFF'}
+              {isPendingHumid ? '...' : humidOn ? 'ON' : 'OFF'}
             </span>
             <span className="font-mono text-[11px] text-[#94A3B8] tabular-nums">
               {stats.humidPct.toFixed(0)}%
             </span>
           </div>
         </div>
-      </div>
+      </button>
 
-      {/* Uptime & Wi-Fi RSSI */}
-      <div className="flex items-center gap-3 rounded-xl border border-[#334155] bg-[#1E293B] px-3.5 py-3 sm:px-4">
+      {/* 5. Uptime & Wi-Fi Signal Button (Opens Device Diagnostics) */}
+      <button
+        type="button"
+        onClick={onOpenDeviceInfo}
+        title="กดเพื่อดูข้อมูลอุปกรณ์และสถานะรีโมท ESP32-S3"
+        className="group flex cursor-pointer items-center gap-3 rounded-xl border border-[#334155] bg-[#1E293B] px-3.5 py-3 text-left transition-all duration-150 hover:-translate-y-0.5 hover:border-[#38BDF8]/60 hover:bg-[#243247] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8] sm:px-4"
+      >
         <div
           style={{ color: wifi.color === '#334155' ? '#64748B' : wifi.color }}
-          className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#0F172A]"
+          className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#0F172A] transition-transform group-hover:scale-105"
         >
           <Wifi className="size-5" />
         </div>
@@ -178,7 +256,7 @@ export function ActuatorStrip({ latest, stats, deviceOnline, isDemo }: ActuatorS
             </span>
           </div>
         </div>
-      </div>
+      </button>
     </section>
   );
 }

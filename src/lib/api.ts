@@ -1,4 +1,11 @@
-import type { DashboardConfig, TelemetryPoint, TelemetryResponse, TimeRange } from '../types/telemetry';
+import type {
+  DashboardConfig,
+  PendingCommand,
+  RemoteCommand,
+  TelemetryPoint,
+  TelemetryResponse,
+  TimeRange,
+} from '../types/telemetry';
 import { computeStats } from './theme';
 
 export const DEFAULT_APPS_SCRIPT_URL =
@@ -148,6 +155,83 @@ export async function fetchTelemetry(
     latest,
     rows,
     stats: computeStats(rows),
+    pinConfigured: typeof json.pinConfigured === 'boolean' ? json.pinConfigured : undefined,
+    pendingCmd: (json.pendingCmd as PendingCommand | null | undefined) ?? null,
     fetchedAt: String(json.fetchedAt || new Date().toISOString()),
+  };
+}
+
+const PIN_SESSION_KEY = 'bsf_incubator_control_pin';
+
+export function getSessionPin(): string {
+  try {
+    return sessionStorage.getItem(PIN_SESSION_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function setSessionPin(pin: string): void {
+  try {
+    if (pin) sessionStorage.setItem(PIN_SESSION_KEY, pin);
+    else sessionStorage.removeItem(PIN_SESSION_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export async function sendRemoteCommand(
+  config: DashboardConfig,
+  pin: string,
+  cmd: RemoteCommand,
+): Promise<{ ok: boolean; pendingCmd?: PendingCommand | null; verified?: boolean }> {
+  const endpoint = config.useEdgeProxy ? '/api/command' : config.appsScriptUrl;
+
+  let res: Response;
+  try {
+    res = await fetch(endpoint, {
+      method: 'POST',
+      redirect: 'follow',
+      headers: {
+        'Content-Type': config.useEdgeProxy ? 'application/json' : 'text/plain;charset=utf-8',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({
+        action: 'command',
+        pin: pin.trim(),
+        cmd,
+      }),
+    });
+  } catch {
+    throw new TelemetryFetchError('ไม่สามารถส่งคำสั่งได้ (ตรวจสอบอินเทอร์เน็ตหรือ Cloudflare Proxy)', 'NETWORK_ERROR');
+  }
+
+  const text = await res.text();
+  const contentType = res.headers.get('content-type') || '';
+  if (!contentType.includes('application/json') && text.trim().startsWith('<')) {
+    throw new TelemetryFetchError(
+      'Apps Script ยังไม่ได้อัปเดตเวอร์ชันใหม่ (โปรดวาง Code.gs ล่าสุดแล้ว Deploy New version)',
+      'UPSTREAM_HTML',
+    );
+  }
+
+  let json: Record<string, unknown>;
+  try {
+    json = JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    throw new TelemetryFetchError('รูปแบบคำตอบไม่ถูกต้อง', 'INVALID_JSON');
+  }
+
+  if (!res.ok || json.ok === false) {
+    throw new TelemetryFetchError(
+      String(json.error || `HTTP ${res.status}`),
+      String(json.code || 'CMD_ERROR'),
+    );
+  }
+
+  return {
+    ok: true,
+    verified: Boolean(json.verified),
+    pendingCmd: (json.pendingCmd as PendingCommand | null | undefined) ?? null,
   };
 }

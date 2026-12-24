@@ -41,6 +41,20 @@ export interface TelemetryStats {
   humidPct: number;
 }
 
+export type RemoteCommand =
+  | { type: 'set_run'; value: 0 | 1 }
+  | { type: 'manual'; target: 'heat' | 'cool' | 'humid'; value: 0 | 1 }
+  | { type: 'verify_pin' };
+
+export interface PendingCommand {
+  id: number;
+  ts: number;
+  age_ms?: number;
+  type: 'set_run' | 'manual' | 'verify_pin';
+  target?: 'heat' | 'cool' | 'humid';
+  value?: 0 | 1;
+}
+
 export interface TelemetryResponse {
   ok: boolean;
   source?: string;
@@ -51,6 +65,8 @@ export interface TelemetryResponse {
   rows: TelemetryPoint[];
   fetchedAt: string;
   stats?: TelemetryStats;
+  pinConfigured?: boolean;
+  pendingCmd?: PendingCommand | null;
   code?: string;
   error?: string;
 }

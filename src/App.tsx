@@ -1,12 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Code2, Eye, ExternalLink, RefreshCw } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Code2, Eye, ExternalLink, Info, RefreshCw } from 'lucide-react';
 import { Header } from './components/Header';
 import { ArcGaugeCard } from './components/ArcGaugeCard';
 import { ActuatorStrip } from './components/ActuatorStrip';
 import { HistoryChartCard } from './components/HistoryChartCard';
 import { TelemetryLogTable } from './components/TelemetryLogTable';
 import { SettingsModal } from './components/SettingsModal';
-import { fetchTelemetry, loadConfig, saveConfig, TelemetryFetchError } from './lib/api';
+import { PinControlModal } from './components/PinControlModal';
+import { DeviceInfoModal } from './components/DeviceInfoModal';
+import {
+  fetchTelemetry,
+  getSessionPin,
+  loadConfig,
+  saveConfig,
+  sendRemoteCommand,
+  setSessionPin,
+  TelemetryFetchError,
+} from './lib/api';
 import { buildDemoResponse } from './lib/sampleData';
 import {
   computeStats,
@@ -20,11 +30,18 @@ import type {
   ChartMode,
   ConnectionMode,
   DashboardConfig,
+  PendingCommand,
+  RemoteCommand,
   TelemetryResponse,
   TimeRange,
 } from './types/telemetry';
 
 const SHEET_URL = 'https://docs.google.com/spreadsheets/d/1e8HxbORsqzO6D2Q5c2klPxrFSKYKM7Bogkzkj6dAGkA/edit';
+
+interface ToastState {
+  kind: 'success' | 'warning' | 'error';
+  text: string;
+}
 
 export default function App() {
   const [config, setConfig] = useState<DashboardConfig>(() => loadConfig());
@@ -39,9 +56,29 @@ export default function App() {
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<'connection' | 'script'>('connection');
+  const [deviceInfoOpen, setDeviceInfoOpen] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
 
+  // Remote Control state
+  const [sessionPin, setSessionPinState] = useState<string>(() => getSessionPin());
+  const [pendingCmd, setPendingCmd] = useState<PendingCommand | null>(null);
+  const [pinModal, setPinModal] = useState<{ open: boolean; cmd: RemoteCommand | null; label: string }>({
+    open: false,
+    cmd: null,
+    label: '',
+  });
+  const [pinError, setPinError] = useState<string | null>(null);
+  const [sendingCmd, setSendingCmd] = useState(false);
+  const [toast, setToast] = useState<ToastState | null>(null);
+
   const abortRef = useRef<AbortController | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  const showToast = useCallback((kind: ToastState['kind'], text: string) => {
+    setToast({ kind, text });
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 4500);
+  }, []);
 
   const loadData = useCallback(
     async (targetRange: TimeRange, cfg: DashboardConfig, keepDemoIfMissing = true) => {
@@ -56,6 +93,7 @@ export default function App() {
         setMode('live');
         setErrorMsg(null);
         setErrorCode(null);
+        setPendingCmd(res.pendingCmd ?? null);
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') return;
         const message = err instanceof Error ? err.message : 'ไม่สามารถดึงข้อมูลได้';
@@ -83,21 +121,85 @@ export default function App() {
     return () => abortRef.current?.abort();
   }, [range, config, loadData]);
 
-  // Auto-polling interval (pauses cleanly when tab is hidden)
+  // Auto-polling interval (polls faster every 3s while a remote command awaits ESP32 ack)
   useEffect(() => {
+    const interval = pendingCmd ? 3000 : config.pollIntervalMs;
     const id = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
         void loadData(range, config, mode === 'demo');
       }
-    }, config.pollIntervalMs);
+    }, interval);
     return () => window.clearInterval(id);
-  }, [range, config, mode, loadData]);
+  }, [range, config, mode, pendingCmd, loadData]);
 
   // Update relative timestamps every second
   useEffect(() => {
     const id = window.setInterval(() => setNowTick(Date.now()), 1000);
     return () => window.clearInterval(id);
   }, []);
+
+  const executeCommand = useCallback(
+    async (cmd: RemoteCommand, pinToUse: string, label: string) => {
+      setSendingCmd(true);
+      setPinError(null);
+      try {
+        const res = await sendRemoteCommand(config, pinToUse, cmd);
+        setSessionPin(pinToUse);
+        setSessionPinState(pinToUse);
+        setPinModal({ open: false, cmd: null, label: '' });
+        if (res.pendingCmd) {
+          setPendingCmd(res.pendingCmd);
+        }
+        showToast('success', `ส่งคำสั่ง "${label}" แล้ว — รอ ESP32 รับคำสั่ง (~1–10 วินาที)`);
+        window.setTimeout(() => void loadData(range, config, false), 2200);
+      } catch (err) {
+        const code = err instanceof TelemetryFetchError ? err.code : 'ERROR';
+        const message = err instanceof Error ? err.message : 'ส่งคำสั่งไม่สำเร็จ';
+        if (code === 'INVALID_PIN' || code === 'PIN_LOCKED' || code === 'PIN_NOT_CONFIGURED') {
+          if (code === 'INVALID_PIN') {
+            setSessionPin('');
+            setSessionPinState('');
+          }
+          setPinError(message);
+          setPinModal({ open: true, cmd, label });
+        } else {
+          showToast('error', message);
+          setPinModal({ open: false, cmd: null, label: '' });
+        }
+      } finally {
+        setSendingCmd(false);
+      }
+    },
+    [config, loadData, range, showToast],
+  );
+
+  const handleRequestCommand = useCallback(
+    (cmd: RemoteCommand, label: string) => {
+      if (mode === 'demo') {
+        showToast('warning', 'อยู่ในโหมด Preview — โปรดเชื่อม Apps Script ก่อนสั่งงานจริง');
+        return;
+      }
+      if (data?.pinConfigured === false) {
+        showToast('warning', 'ยังไม่ได้ตั้งค่า CONTROL_PIN ใน Script Properties ของ Apps Script');
+        setSettingsTab('script');
+        setSettingsOpen(true);
+        return;
+      }
+      if (sessionPin) {
+        void executeCommand(cmd, sessionPin, label);
+      } else {
+        setPinError(null);
+        setPinModal({ open: true, cmd, label });
+      }
+    },
+    [data?.pinConfigured, executeCommand, mode, sessionPin, showToast],
+  );
+
+  const handleLockPin = useCallback(() => {
+    setSessionPin('');
+    setSessionPinState('');
+    showToast('success', 'ล็อกรหัส PIN เรียบร้อยแล้ว');
+  }, [showToast]);
 
   const latest = data?.latest ?? null;
   const rows = data?.rows ?? [];
@@ -175,6 +277,29 @@ export default function App() {
       />
 
       <main className="mx-auto flex w-full max-w-7xl flex-col gap-4 px-3 py-4 sm:gap-5 sm:px-5 sm:py-5 lg:px-6 lg:py-6">
+        {/* Action Toast Feedback */}
+        {toast && (
+          <div
+            role="status"
+            className={
+              toast.kind === 'success'
+                ? 'flex items-center gap-2.5 rounded-xl border border-[#10B981]/40 bg-[#10B981]/15 px-3.5 py-2.5 text-xs font-semibold text-[#A7F3D0] sm:text-sm'
+                : toast.kind === 'warning'
+                  ? 'flex items-center gap-2.5 rounded-xl border border-[#F59E0B]/40 bg-[#F59E0B]/15 px-3.5 py-2.5 text-xs font-semibold text-[#FDE68A] sm:text-sm'
+                  : 'flex items-center gap-2.5 rounded-xl border border-[#EF4444]/40 bg-[#EF4444]/15 px-3.5 py-2.5 text-xs font-semibold text-[#FCA5A5] sm:text-sm'
+            }
+          >
+            {toast.kind === 'success' ? (
+              <CheckCircle2 className="size-4 shrink-0 text-[#34D399]" />
+            ) : toast.kind === 'warning' ? (
+              <Info className="size-4 shrink-0 text-[#FBBF24]" />
+            ) : (
+              <AlertTriangle className="size-4 shrink-0 text-[#F87171]" />
+            )}
+            <span>{toast.text}</span>
+          </div>
+        )}
+
         {/* Transparent Setup Notice when doGet() is not deployed yet */}
         {errorMsg && (
           <div
@@ -279,12 +404,19 @@ export default function App() {
           />
         </section>
 
-        {/* System Mode + Actuator Relays + Wi-Fi Signal */}
+        {/* Interactive System Mode + Actuator Relays + Device Info */}
         <ActuatorStrip
           latest={latest}
           stats={stats}
           deviceOnline={deviceOnline}
           isDemo={mode === 'demo'}
+          pendingCmd={pendingCmd}
+          hasSessionPin={Boolean(sessionPin)}
+          onSendCommand={handleRequestCommand}
+          onOpenDeviceInfo={() => setDeviceInfoOpen(true)}
+          onBlockedManual={() =>
+            showToast('warning', 'ต้องกด PAUSED ที่ปุ่ม SYSTEM ก่อน จึงจะทดสอบเปิด/ปิดรีเลย์แบบ Manual ได้')
+          }
         />
 
         {/* History Chart matching ESP32 HISTORY screen */}
@@ -340,6 +472,35 @@ export default function App() {
         initialTab={settingsTab}
         onClose={() => setSettingsOpen(false)}
         onSave={handleSaveConfig}
+      />
+
+      <PinControlModal
+        open={pinModal.open}
+        actionLabel={pinModal.label}
+        errorMsg={pinError}
+        submitting={sendingCmd}
+        onClose={() => {
+          setPinModal({ open: false, cmd: null, label: '' });
+          setPinError(null);
+        }}
+        onSubmit={(pin) => {
+          if (pinModal.cmd) {
+            void executeCommand(pinModal.cmd, pin, pinModal.label);
+          }
+        }}
+      />
+
+      <DeviceInfoModal
+        open={deviceInfoOpen}
+        latest={latest}
+        deviceOnline={deviceOnline}
+        sensorOk={sensorOk}
+        pinConfigured={data?.pinConfigured}
+        hasSessionPin={Boolean(sessionPin)}
+        pendingCmd={pendingCmd}
+        onClose={() => setDeviceInfoOpen(false)}
+        onLockPin={handleLockPin}
+        onOpenSettings={openConnectionSettings}
       />
     </div>
   );

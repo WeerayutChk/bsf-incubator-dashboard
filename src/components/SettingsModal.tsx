@@ -238,6 +238,9 @@ export function SettingsModal({
                   คัดลอกโค้ดด้านล่างไปวางแทนที่ทั้งหมด (ยังคงรองรับ <code className="text-[#34D399]">doPost()</code> จาก ESP32 เหมือนเดิม 100% โดยไม่เปลี่ยน URL)
                 </li>
                 <li>
+                  ตั้งค่า PIN สำหรับสั่งงานจากหน้าเว็บ: กดรูปเฟือง <strong className="text-white">Project Settings → Script Properties → Add script property</strong> → Property: <code className="text-[#F59E0B]">CONTROL_PIN</code>, Value: รหัสที่ต้องการ → Save
+                </li>
+                <li>
                   กด <strong className="text-white">Deploy → Manage deployments → แก้ไข (Edit)</strong> → Version เลือก{' '}
                   <strong className="text-white">New version</strong> → Who has access: <strong className="text-white">Anyone</strong> → กด <strong className="text-white">Deploy</strong>
                 </li>
