@@ -27,6 +27,51 @@ interface NumFieldProps {
 }
 
 function NumField({ label, hint, unit, value, min, max, step, onChange }: NumFieldProps) {
+  const [text, setText] = useState(() => String(value));
+  const focusedRef = useRef(false);
+  const isInt = Number.isInteger(step);
+  const decimals = isInt ? 0 : (String(step).split('.')[1]?.length ?? 1);
+
+  useEffect(() => {
+    if (!focusedRef.current) {
+      setText(String(value));
+    }
+  }, [value]);
+
+  const commitText = (raw: string) => {
+    const trimmed = raw.trim();
+    if (trimmed === '' || trimmed === '-' || trimmed === '.') {
+      setText(String(value));
+      return;
+    }
+    const parsed = Number(trimmed);
+    if (!Number.isFinite(parsed)) {
+      setText(String(value));
+      return;
+    }
+    const clamped = Number(Math.max(min, Math.min(max, parsed)).toFixed(decimals));
+    onChange(clamped);
+    setText(String(clamped));
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+    e.preventDefault();
+    const base = Number.isFinite(Number(text)) && text.trim() !== '' ? Number(text) : value;
+    const next = base + (e.key === 'ArrowUp' ? step : -step);
+    const clamped = Number(Math.max(min, Math.min(max, next)).toFixed(decimals));
+    onChange(clamped);
+    setText(String(clamped));
+  };
+
+  const allowedPattern = isInt
+    ? min < 0
+      ? /^-?\d*$/
+      : /^\d*$/
+    : min < 0
+      ? /^-?\d*\.?\d*$/
+      : /^\d*\.?\d*$/;
+
   return (
     <div className="rounded-xl border border-[#334155] bg-[#1E293B]/60 p-3">
       <div className="mb-1.5 flex items-baseline justify-between gap-2">
@@ -37,14 +82,24 @@ function NumField({ label, hint, unit, value, min, max, step, onChange }: NumFie
       </div>
       <div className="flex items-center gap-2">
         <input
-          type="number"
-          min={min}
-          max={max}
-          step={step}
-          value={value}
+          type="text"
+          inputMode={isInt ? 'numeric' : 'decimal'}
+          value={text}
+          onFocus={() => {
+            focusedRef.current = true;
+          }}
           onChange={(e) => {
-            const v = Number(e.target.value);
+            const raw = e.target.value;
+            if (!allowedPattern.test(raw)) return;
+            setText(raw);
+            if (raw === '' || raw === '-' || raw.endsWith('.')) return;
+            const v = Number(raw);
             if (Number.isFinite(v)) onChange(v);
+          }}
+          onKeyDown={handleKeyDown}
+          onBlur={(e) => {
+            focusedRef.current = false;
+            commitText(e.target.value);
           }}
           className="w-full rounded-lg border border-[#334155] bg-[#020617] px-3 py-2 font-mono text-sm font-bold text-[#F8FAFC] tabular-nums focus:border-[#38BDF8] focus:outline-none focus:ring-1 focus:ring-[#38BDF8]"
         />
