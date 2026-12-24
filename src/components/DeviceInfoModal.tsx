@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Cpu, Lock, LockOpen, Settings, Wifi, X } from 'lucide-react';
 import { WifiBars } from './WifiBars';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import { formatRelativeTime, formatThaiDateTime, formatUptime, getWifiBars } from '../lib/theme';
 import type { PendingCommand, TelemetryPoint } from '../types/telemetry';
 
@@ -31,6 +32,8 @@ export function DeviceInfoModal({
 }: DeviceInfoModalProps) {
   const ref = useRef<HTMLDivElement>(null);
 
+  useBodyScrollLock(open);
+
   useEffect(() => {
     if (open) ref.current?.focus();
   }, [open]);
@@ -42,7 +45,7 @@ export function DeviceInfoModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#020617]/80 p-3 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden overscroll-contain bg-[#020617]/80 p-3 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-labelledby="device-info-title"
@@ -51,10 +54,10 @@ export function DeviceInfoModal({
       <div
         ref={ref}
         tabIndex={-1}
-        className="w-full max-w-md overflow-hidden rounded-2xl border border-[#334155] bg-[#0F172A] shadow-2xl focus:outline-none"
+        className="flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-[#334155] bg-[#0F172A] shadow-2xl focus:outline-none"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-[#334155] bg-[#1E293B] px-4 py-3">
+        <div className="flex shrink-0 items-center justify-between border-b border-[#334155] bg-[#1E293B] px-4 py-3">
           <div className="flex items-center gap-2">
             <Cpu className="size-4 text-[#38BDF8]" />
             <h2 id="device-info-title" className="text-sm font-extrabold text-[#F8FAFC]">
@@ -71,7 +74,7 @@ export function DeviceInfoModal({
           </button>
         </div>
 
-        <div className="space-y-3 p-4 sm:p-5">
+        <div data-modal-scroll className="esp-scroll min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain touch-pan-y p-4 sm:p-5">
           {/* Wi-Fi Strength Hero */}
           <div className="flex items-center justify-between rounded-xl border border-[#334155] bg-[#1E293B] px-4 py-3">
             <div className="flex items-center gap-3">
@@ -160,7 +163,7 @@ export function DeviceInfoModal({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#334155] bg-[#1E293B] px-4 py-3">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[#334155] bg-[#1E293B] px-4 py-3">
           <div className="flex items-center gap-2">
             {hasSessionPin && (
               <button

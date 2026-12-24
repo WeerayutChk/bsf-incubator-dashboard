@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Lock, ShieldCheck, X } from 'lucide-react';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 
 interface PinControlModalProps {
   open: boolean;
@@ -21,6 +22,8 @@ export function PinControlModal({
   const [pin, setPin] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
 
+  useBodyScrollLock(open);
+
   useEffect(() => {
     if (open) {
       setPin('');
@@ -38,17 +41,17 @@ export function PinControlModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#020617]/80 p-3 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden overscroll-contain bg-[#020617]/80 p-3 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-labelledby="pin-modal-title"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-sm overflow-hidden rounded-2xl border border-[#334155] bg-[#0F172A] shadow-2xl"
+        className="flex max-h-[90dvh] w-full max-w-sm flex-col overflow-hidden rounded-2xl border border-[#334155] bg-[#0F172A] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-[#334155] bg-[#1E293B] px-4 py-3">
+        <div className="flex shrink-0 items-center justify-between border-b border-[#334155] bg-[#1E293B] px-4 py-3">
           <div className="flex items-center gap-2">
             <Lock className="size-4 text-[#F59E0B]" />
             <h2 id="pin-modal-title" className="text-sm font-extrabold text-[#F8FAFC]">
@@ -65,7 +68,7 @@ export function PinControlModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4 p-4 sm:p-5">
+        <form data-modal-scroll onSubmit={handleSubmit} className="esp-scroll min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain touch-pan-y p-4 sm:p-5">
           <div className="rounded-xl border border-[#334155] bg-[#1E293B]/70 px-3 py-2.5 text-xs text-[#CBD5E1]">
             <span className="text-[#94A3B8]">คำสั่งที่กำลังจะส่ง: </span>
             <strong className="font-bold text-[#F8FAFC]">{actionLabel}</strong>

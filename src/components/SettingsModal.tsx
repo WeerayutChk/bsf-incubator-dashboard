@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Droplets, Flame, RotateCcw, Save, Settings, Thermometer, X } from 'lucide-react';
 import { cn } from '../lib/cn';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import { DEFAULT_DEVICE_CONFIG, type DeviceTuningConfig } from '../types/telemetry';
 
 interface SettingsModalProps {
@@ -123,6 +124,8 @@ export function SettingsModal({
   const [draft, setDraft] = useState<DeviceTuningConfig>(deviceCfg ?? DEFAULT_DEVICE_CONFIG);
   const dialogRef = useRef<HTMLDivElement>(null);
 
+  useBodyScrollLock(open);
+
   useEffect(() => {
     if (open) {
       setDraft(deviceCfg ?? DEFAULT_DEVICE_CONFIG);
@@ -178,7 +181,7 @@ export function SettingsModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#020617]/80 p-2 backdrop-blur-sm sm:p-5"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden overscroll-contain bg-[#020617]/80 p-2 backdrop-blur-sm sm:p-5"
       role="dialog"
       aria-modal="true"
       aria-labelledby="settings-modal-title"
@@ -187,11 +190,11 @@ export function SettingsModal({
       <div
         ref={dialogRef}
         tabIndex={-1}
-        className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-[#334155] bg-[#0F172A] shadow-2xl focus:outline-none"
+        className="flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-[#334155] bg-[#0F172A] shadow-2xl focus:outline-none"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-[#334155] bg-[#1E293B] px-4 py-3 sm:px-5">
+        <div className="flex shrink-0 items-center justify-between border-b border-[#334155] bg-[#1E293B] px-4 py-3 sm:px-5">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <Settings className="size-4 shrink-0 text-[#38BDF8]" />
@@ -218,7 +221,7 @@ export function SettingsModal({
         </div>
 
         {/* Tabs */}
-        <div className="grid grid-cols-3 gap-1.5 border-b border-[#334155] bg-[#1E293B]/60 px-3 py-2 sm:px-5">
+        <div className="grid shrink-0 grid-cols-3 gap-1.5 border-b border-[#334155] bg-[#1E293B]/60 px-3 py-2 sm:px-5">
           <button
             type="button"
             onClick={() => setTab('climate')}
@@ -261,7 +264,12 @@ export function SettingsModal({
         </div>
 
         {/* Body */}
-        <form id="device-settings-form" onSubmit={handleSubmit} className="esp-scroll flex-1 overflow-y-auto p-3 sm:p-5">
+        <form
+          id="device-settings-form"
+          data-modal-scroll
+          onSubmit={handleSubmit}
+          className="esp-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y p-3 sm:p-5"
+        >
           {tab === 'climate' && (
             <div className="space-y-3">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -471,7 +479,7 @@ export function SettingsModal({
         </form>
 
         {/* Footer */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#334155] bg-[#1E293B] px-3 py-3 sm:px-5">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[#334155] bg-[#1E293B] px-3 py-3 sm:px-5">
           <button
             type="button"
             onClick={() => setDraft(DEFAULT_DEVICE_CONFIG)}
