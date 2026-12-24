@@ -51,7 +51,9 @@ function NumField({ label, hint, unit, value, min, max, step, onChange }: NumFie
       return;
     }
     const clamped = Number(Math.max(min, Math.min(max, parsed)).toFixed(decimals));
-    onChange(clamped);
+    if (clamped !== value) {
+      onChange(clamped);
+    }
     setText(String(clamped));
   };
 
@@ -122,16 +124,28 @@ export function SettingsModal({
 }: SettingsModalProps) {
   const [tab, setTab] = useState<TabId>('climate');
   const [draft, setDraft] = useState<DeviceTuningConfig>(deviceCfg ?? DEFAULT_DEVICE_CONFIG);
+  const [isDirty, setIsDirty] = useState(false);
+  const wasOpenRef = useRef(false);
   const dialogRef = useRef<HTMLDivElement>(null);
 
   useBodyScrollLock(open);
 
   useEffect(() => {
-    if (open) {
+    if (open && !wasOpenRef.current) {
       setDraft(deviceCfg ?? DEFAULT_DEVICE_CONFIG);
+      setIsDirty(false);
+      wasOpenRef.current = true;
       dialogRef.current?.focus();
+    } else if (!open && wasOpenRef.current) {
+      wasOpenRef.current = false;
     }
   }, [open, deviceCfg]);
+
+  useEffect(() => {
+    if (open && !isDirty && deviceCfg) {
+      setDraft(deviceCfg);
+    }
+  }, [open, isDirty, deviceCfg]);
 
   const farDuty = useMemo(() => {
     const total = draft.hf_on + draft.hf_rst;
@@ -146,7 +160,11 @@ export function SettingsModal({
   if (!open) return null;
 
   const update = <K extends keyof DeviceTuningConfig>(key: K, val: number) => {
-    setDraft((prev) => ({ ...prev, [key]: val }));
+    setDraft((prev) => {
+      if (prev[key] === val) return prev;
+      return { ...prev, [key]: val };
+    });
+    setIsDirty(true);
   };
 
   const clampDraft = (c: DeviceTuningConfig): DeviceTuningConfig => {
@@ -201,6 +219,11 @@ export function SettingsModal({
               <h2 id="settings-modal-title" className="truncate text-sm font-extrabold text-[#F8FAFC] sm:text-base">
                 ศูนย์การตั้งค่าอุปกรณ์
               </h2>
+              {isDirty && (
+                <span className="shrink-0 rounded-full border border-[#F59E0B]/40 bg-[#F59E0B]/15 px-2 py-0.5 text-[10px] font-bold text-[#FBBF24]">
+                  ยังไม่บันทึก
+                </span>
+              )}
             </div>
             <p className="mt-0.5 text-[11px] text-[#94A3B8]">
               {wsConnected && deviceOnline
@@ -482,7 +505,10 @@ export function SettingsModal({
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[#334155] bg-[#1E293B] px-3 py-3 sm:px-5">
           <button
             type="button"
-            onClick={() => setDraft(DEFAULT_DEVICE_CONFIG)}
+            onClick={() => {
+              setDraft(DEFAULT_DEVICE_CONFIG);
+              setIsDirty(true);
+            }}
             className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#475569] bg-[#0F172A] px-3 text-xs font-bold text-[#CBD5E1] transition-colors hover:bg-[#334155] hover:text-white"
           >
             <RotateCcw className="size-3.5" />
