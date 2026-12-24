@@ -27,6 +27,7 @@ import {
   humToColor,
   isValidHum,
   isValidTemp,
+  tempToColor,
 } from './lib/theme';
 import type {
   ChartMode,
@@ -382,9 +383,9 @@ export default function App() {
   }, [latest, rows]);
 
   const tSet = latest?.t_set ?? 28.0;
-  const hSet = latest?.h_set ?? 65.0;
-  const TEMP_YELLOW = '#F59E0B';
-  const hColors = humToColor(lastValidHum ?? hSet, hSet, config.humHys);
+  const hSet = latest?.h_set ?? 60.0;
+  const tColors = tempToColor(lastValidTemp ?? 28.0, tSet, config.tempHys);
+  const hColors = humToColor(lastValidHum ?? 60.0, hSet, config.humHys);
   const isInitialLoading = !data && isFetching;
   const thermalBadge = isInitialLoading
     ? { label: 'CONNECTING', labelTh: 'กำลังเชื่อมต่อ Google Sheet', bg: '#334155', pulse: false, spinner: true, textColor: '#E2E8F0' }
@@ -509,9 +510,9 @@ export default function App() {
             max={50}
             target={tSet}
             hys={config.tempHys}
-            strokeColor={TEMP_YELLOW}
-            valueColor={TEMP_YELLOW}
-            hoverBorderColor={TEMP_YELLOW}
+            strokeColor={tColors.stroke}
+            valueColor={tColors.text}
+            hoverBorderColor={tColors.stroke}
             badgeLabel={thermalBadge.label}
             badgeSubLabel={thermalBadge.labelTh}
             badgeBg={thermalBadge.bg}

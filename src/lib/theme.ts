@@ -1,7 +1,7 @@
 import type { DeviceState, TelemetryPoint, TelemetryStats } from '../types/telemetry';
 
 interface ColorStop {
-  d: number;
+  v: number;
   r: number;
   g: number;
   b: number;
@@ -17,46 +17,21 @@ function rgbToHex(r: number, g: number, b: number): string {
   );
 }
 
-/**
- * Exact port of deltaToColor() from ESP32 ui_manager.h:
- * Green = approaching / within Target ± Hys, Orange/Red = above target, Blue/White = far below target
- */
-export function deltaToColor(
-  delta: number,
-  hys: number,
-  minHys: number,
-  spanStep1: number,
-  spanStep2: number,
-  spanMax: number,
-): { r: number; g: number; b: number; hex: string } {
-  const hz = hys > minHys ? hys : minHys;
-  const stops: ColorStop[] = [
-    { d: -(hz + spanMax * 1.33), r: 232, g: 246, b: 255 }, // ต่ำกว่าเป้ามาก : ขาวอมฟ้า
-    { d: -(hz + spanMax), r: 125, g: 211, b: 252 }, // ต่ำกว่าเป้า     : ฟ้าอ่อน
-    { d: -(hz + spanStep2), r: 59, g: 130, b: 246 }, // ยังต่ำกว่าเป้า  : น้ำเงิน
-    { d: -(hz + spanStep1), r: 74, g: 222, b: 128 }, // ใกล้ถึงเป้า     : เขียวอ่อน (ไม่ออกน้ำเงิน)
-    { d: -hz, r: 34, g: 197, b: 94 }, // ขอบล่างเป้าหมาย : เขียว
-    { d: 0, r: 34, g: 197, b: 94 }, // ตรงเป้าหมาย     : เขียวสด
-    { d: hz, r: 34, g: 197, b: 94 }, // ขอบบนเป้าหมาย  : เขียว
-    { d: hz + spanStep1, r: 249, g: 115, b: 22 }, // เริ่มสูงกว่าเป้า : ส้มแดง
-    { d: hz + spanStep2, r: 239, g: 68, b: 68 }, // สูงกว่าเป้า     : แดง
-    { d: hz + spanMax, r: 220, g: 38, b: 38 }, // สูงกว่าเป้ามาก : แดงเข้ม
-  ];
-
-  if (delta <= stops[0].d) {
+function interpolateStops(value: number, stops: ColorStop[]): { r: number; g: number; b: number; hex: string } {
+  if (value <= stops[0].v) {
     const s = stops[0];
     return { r: s.r, g: s.g, b: s.b, hex: rgbToHex(s.r, s.g, s.b) };
   }
   const last = stops[stops.length - 1];
-  if (delta >= last.d) {
+  if (value >= last.v) {
     return { r: last.r, g: last.g, b: last.b, hex: rgbToHex(last.r, last.g, last.b) };
   }
 
   for (let i = 0; i < stops.length - 1; i++) {
     const a = stops[i];
     const b = stops[i + 1];
-    if (delta >= a.d && delta <= b.d) {
-      const ratio = (delta - a.d) / (b.d - a.d);
+    if (value >= a.v && value <= b.v) {
+      const ratio = (value - a.v) / (b.v - a.v);
       const r = a.r + (b.r - a.r) * ratio;
       const g = a.g + (b.g - a.g) * ratio;
       const bl = a.b + (b.b - a.b) * ratio;
@@ -76,13 +51,43 @@ export function mixWithWhite(rgb: { r: number; g: number; b: number }, colorWeig
   );
 }
 
-export function tempToColor(t: number, target: number, hys = 0.5) {
-  const c = deltaToColor(t - target, hys, 0.2, 0.5, 1.5, 3.0);
+/**
+ * Absolute comfort gradient (1:1 with ESP32 ui_manager.h):
+ * 28°C = Green, Cold = Blue -> Sky -> White, Hot = Yellow -> Orange -> Deep Red
+ */
+const TEMP_COMFORT_STOPS: ColorStop[] = [
+  { v: 12, r: 255, g: 255, b: 255 }, // เย็นสุด     : ขาว
+  { v: 18, r: 125, g: 211, b: 252 }, // เย็นมาก     : ฟ้าอ่อน
+  { v: 22, r: 37, g: 99, b: 235 }, // เย็น        : น้ำเงิน
+  { v: 25.5, r: 74, g: 222, b: 128 }, // เริ่มเย็นสบาย : เขียวอ่อน
+  { v: 28, r: 34, g: 197, b: 94 }, // เหมาะสม     : เขียวสด
+  { v: 31, r: 250, g: 204, b: 21 }, // เริ่มอุ่น     : เหลือง
+  { v: 35, r: 249, g: 115, b: 22 }, // ร้อน        : ส้ม
+  { v: 42, r: 220, g: 38, b: 38 }, // ร้อนจัด     : แดงจัด
+];
+
+/**
+ * Absolute comfort gradient (1:1 with ESP32 ui_manager.h):
+ * 60%RH = Green, Dry = Blue -> Sky -> White, Humid = Yellow -> Orange -> Deep Red
+ */
+const HUM_COMFORT_STOPS: ColorStop[] = [
+  { v: 15, r: 255, g: 255, b: 255 }, // แห้งสุด     : ขาว
+  { v: 30, r: 125, g: 211, b: 252 }, // แห้งมาก     : ฟ้าอ่อน
+  { v: 42, r: 37, g: 99, b: 235 }, // แห้ง        : น้ำเงิน
+  { v: 52, r: 74, g: 222, b: 128 }, // เริ่มกำลังดี  : เขียวอ่อน
+  { v: 60, r: 34, g: 197, b: 94 }, // เหมาะสม     : เขียวสด
+  { v: 70, r: 250, g: 204, b: 21 }, // เริ่มชื้น     : เหลือง
+  { v: 80, r: 249, g: 115, b: 22 }, // ชื้นสูง      : ส้ม
+  { v: 92, r: 220, g: 38, b: 38 }, // ชื้นจัด      : แดงจัด
+];
+
+export function tempToColor(t: number, _target = 28.0, _hys = 0.5) {
+  const c = interpolateStops(t, TEMP_COMFORT_STOPS);
   return { stroke: c.hex, text: mixWithWhite(c) };
 }
 
-export function humToColor(h: number, target: number, hys = 3.0) {
-  const c = deltaToColor(h - target, hys, 1.0, 3.0, 9.0, 18.0);
+export function humToColor(h: number, _target = 60.0, _hys = 3.0) {
+  const c = interpolateStops(h, HUM_COMFORT_STOPS);
   return { stroke: c.hex, text: mixWithWhite(c) };
 }
 
