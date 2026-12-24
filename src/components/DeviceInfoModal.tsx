@@ -61,7 +61,7 @@ export function DeviceInfoModal({
           <div className="flex items-center gap-2">
             <Cpu className="size-4 text-[#38BDF8]" />
             <h2 id="device-info-title" className="text-sm font-extrabold text-[#F8FAFC]">
-              ข้อมูลอุปกรณ์ ESP32-S3
+              ข้อมูลอุปกรณ์
             </h2>
           </div>
           <button
@@ -136,11 +136,17 @@ export function DeviceInfoModal({
               <span className="text-[#94A3B8]">อัปเดตล่าสุด</span>
               <span className="font-mono text-[#CBD5E1]">
                 {latest?.ts ? formatRelativeTime(latest.ts) : '--'}
+                {latest?.fw ? (
+                  <span className="ml-1.5 rounded border border-[#334155] bg-[#0F172A] px-1.5 py-0.5 text-[10px] font-bold text-[#38BDF8]">
+                    v{latest.fw}
+                  </span>
+                ) : null}
               </span>
             </div>
             {latest?.ts && (
-              <p className="mt-0.5 text-right font-mono text-[11px] text-[#64748B]">
+              <p className="mt-1 text-right font-mono text-[11px] text-[#64748B]">
                 {formatThaiDateTime(latest.ts)}
+                {latest?.fw ? ` · Firmware v${latest.fw}` : ''}
               </p>
             )}
           </div>

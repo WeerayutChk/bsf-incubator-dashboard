@@ -62,7 +62,9 @@ export function Header({
               )}
             </div>
             <p className="truncate text-[11px] text-[#94A3B8] sm:text-xs">
-              {mode === 'demo' ? 'โหมดตัวอย่าง (Preview)' : `อัปเดตล่าสุด: ${lastUpdatedText}`}
+              {mode === 'demo'
+                ? 'โหมดตัวอย่าง (Preview)'
+                : `อัปเดตล่าสุด: ${lastUpdatedText}${fw ? ` · v${fw}` : ''}`}
             </p>
           </div>
         </div>
