@@ -38,7 +38,6 @@ export function ArcGaugeCard({
   unit,
   min,
   max,
-  target,
   strokeColor,
   valueColor,
   hoverBorderColor,
@@ -67,13 +66,6 @@ export function ArcGaugeCard({
   const clampedVal = value !== null ? Math.max(min, Math.min(max, value)) : min;
   const progress = (clampedVal - min) / (max - min);
   const dashOffset = arcLength * (1 - progress);
-
-  // Target marker dot position on the 270° arc
-  const targetRatio = Math.max(0, Math.min(1, (target - min) / (max - min)));
-  const targetAngleDeg = 135 + targetRatio * 270;
-  const targetAngleRad = (targetAngleDeg * Math.PI) / 180;
-  const tx = cx + r * Math.cos(targetAngleRad);
-  const ty = cy + r * Math.sin(targetAngleRad);
 
   return (
     <article
@@ -161,16 +153,6 @@ export function ArcGaugeCard({
               className="transition-all duration-500 ease-out"
             />
           )}
-
-          {/* Target Setpoint Tick Dot */}
-          <circle
-            cx={tx}
-            cy={ty}
-            r={4.5}
-            fill="#F8FAFC"
-            stroke="#0F172A"
-            strokeWidth={2}
-          />
         </svg>
 
         {/* Center Value Display */}
