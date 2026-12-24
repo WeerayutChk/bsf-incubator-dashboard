@@ -45,10 +45,16 @@ export interface DeviceConfig {
   hm_cf: number;
 }
 
+export interface WifiScanNet {
+  ssid: string;
+  rssi: number;
+  enc: boolean;
+}
+
 export interface PendingCmd {
   id: number;
   ts: number;
-  type: 'set_run' | 'manual' | 'set_cfg' | 'set_wifi';
+  type: 'set_run' | 'manual' | 'set_cfg' | 'set_wifi' | 'scan_wifi';
   target?: 'heat' | 'cool' | 'humid';
   value?: 0 | 1;
   cfg?: DeviceConfig;
@@ -163,6 +169,8 @@ export class IncubatorHub extends DurableObject<Env> {
   private latestCfg: DeviceConfig | null = null;
   private lastDeviceSeenMs = 0;
   private lastDiag: Record<string, unknown> | null = null;
+  private lastWifiScan: WifiScanNet[] = [];
+  private lastWifiScanMs = 0;
   private pendingCmd: PendingCmd | null = null;
   private lastRetryPushMs = 0;
   private pinGuard: PinGuardState = { fails: 0, lockUntil: 0 };
@@ -176,13 +184,15 @@ export class IncubatorHub extends DurableObject<Env> {
 
   private async ensureHydrated(): Promise<void> {
     if (this.hydrated) return;
-    const [latest, latestCfg, lastSeen, pinGuard, pendingCmd, lastDiag] = await Promise.all([
+    const [latest, latestCfg, lastSeen, pinGuard, pendingCmd, lastDiag, lastWifiScan, lastWifiScanMs] = await Promise.all([
       this.ctx.storage.get<TelemetryState>('latest'),
       this.ctx.storage.get<DeviceConfig>('latestCfg'),
       this.ctx.storage.get<number>('lastDeviceSeenMs'),
       this.ctx.storage.get<PinGuardState>('pinGuard'),
       this.ctx.storage.get<PendingCmd>('pendingCmd'),
       this.ctx.storage.get<Record<string, unknown>>('lastDiag'),
+      this.ctx.storage.get<WifiScanNet[]>('lastWifiScan'),
+      this.ctx.storage.get<number>('lastWifiScanMs'),
     ]);
     this.latestState = latest ?? null;
     this.latestCfg = latestCfg ?? null;
@@ -190,6 +200,8 @@ export class IncubatorHub extends DurableObject<Env> {
     this.pinGuard = pinGuard ?? { fails: 0, lockUntil: 0 };
     this.pendingCmd = pendingCmd ?? null;
     this.lastDiag = lastDiag ?? null;
+    this.lastWifiScan = Array.isArray(lastWifiScan) ? lastWifiScan : [];
+    this.lastWifiScanMs = lastWifiScanMs ?? 0;
     this.hydrated = true;
   }
 
@@ -307,6 +319,8 @@ export class IncubatorHub extends DurableObject<Env> {
           lastSeenMs: this.lastDeviceSeenMs,
           latest: this.latestState,
           cfg: this.latestCfg,
+          wifiScan: this.lastWifiScan,
+          wifiScanTs: this.lastWifiScanMs,
           pendingCmd: this.getActivePendingCmd(),
           pinConfigured: Boolean((this.env.CONTROL_PIN || '').trim()),
         }),
@@ -460,6 +474,12 @@ export class IncubatorHub extends DurableObject<Env> {
         ssid,
       };
       await this.ctx.storage.put('pendingWifiPass', pass);
+    } else if (type === 'scan_wifi') {
+      cleanCmd = {
+        id: nowMs,
+        ts: nowMs,
+        type: 'scan_wifi',
+      };
     } else {
       return jsonRes({ ok: false, code: 'INVALID_CMD', error: 'Unknown command type' }, 400);
     }
@@ -589,6 +609,35 @@ export class IncubatorHub extends DurableObject<Env> {
             // ignore transient upstream failure; ESP32 will retry next minute
           }),
       );
+      return;
+    }
+
+    if (msgType === 'wifi_scan' && Array.isArray(msg.nets)) {
+      const nets: WifiScanNet[] = msg.nets
+        .slice(0, 15)
+        .map((n) => {
+          const item = (n ?? {}) as Record<string, unknown>;
+          return {
+            ssid: String(item.ssid ?? '').slice(0, 32),
+            rssi: Math.round(Number(item.rssi ?? -99)),
+            enc: Boolean(item.enc),
+          };
+        })
+        .filter((n) => n.ssid.length > 0);
+      this.lastWifiScan = nets;
+      this.lastWifiScanMs = nowMs;
+      await Promise.all([
+        this.ctx.storage.put('lastWifiScan', nets),
+        this.ctx.storage.put('lastWifiScanMs', nowMs),
+        this.ctx.storage.put('lastDeviceSeenMs', nowMs),
+      ]);
+      this.broadcastClients({
+        type: 'wifi_scan',
+        nets,
+        ts: nowMs,
+        deviceOnline: true,
+        lastSeenMs: nowMs,
+      });
       return;
     }
 

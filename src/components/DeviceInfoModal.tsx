@@ -160,7 +160,9 @@ export function DeviceInfoModal({
                     ? 'อัปเดตตั้งค่าอุณหภูมิ/ความชื้น'
                     : pendingCmd.type === 'set_wifi'
                       ? `เปลี่ยน Wi-Fi → ${pendingCmd.ssid ?? ''}`
-                      : `MANUAL ${pendingCmd.target?.toUpperCase()} ${pendingCmd.value ? 'ON' : 'OFF'}`}
+                      : pendingCmd.type === 'scan_wifi'
+                        ? 'สแกนหาเครือข่าย Wi-Fi'
+                        : `MANUAL ${pendingCmd.target?.toUpperCase()} ${pendingCmd.value ? 'ON' : 'OFF'}`}
               </strong>
             </div>
           )}

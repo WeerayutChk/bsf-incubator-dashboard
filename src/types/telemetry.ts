@@ -81,18 +81,25 @@ export const DEFAULT_DEVICE_CONFIG: DeviceTuningConfig = {
   hm_cf: 25,
 };
 
+export interface WifiScanNetwork {
+  ssid: string;
+  rssi: number;
+  enc: boolean;
+}
+
 export type RemoteCommand =
   | { type: 'set_run'; value: 0 | 1 }
   | { type: 'manual'; target: 'heat' | 'cool' | 'humid'; value: 0 | 1 }
   | { type: 'set_cfg'; cfg: DeviceTuningConfig }
   | { type: 'set_wifi'; ssid: string; pass: string }
+  | { type: 'scan_wifi' }
   | { type: 'verify_pin' };
 
 export interface PendingCommand {
   id: number;
   ts: number;
   age_ms?: number;
-  type: 'set_run' | 'manual' | 'set_cfg' | 'set_wifi' | 'verify_pin';
+  type: 'set_run' | 'manual' | 'set_cfg' | 'set_wifi' | 'scan_wifi' | 'verify_pin';
   target?: 'heat' | 'cool' | 'humid';
   value?: 0 | 1;
   cfg?: DeviceTuningConfig;

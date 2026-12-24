@@ -1,7 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, Eye, EyeOff, RotateCcw, Save, Settings, Thermometer, Wifi, X } from 'lucide-react';
+import {
+  ChevronDown,
+  ChevronUp,
+  Eye,
+  EyeOff,
+  Loader2,
+  Lock,
+  RefreshCw,
+  RotateCcw,
+  Save,
+  Settings,
+  Thermometer,
+  Wifi,
+  X,
+} from 'lucide-react';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
-import { DEFAULT_DEVICE_CONFIG, type DeviceTuningConfig } from '../types/telemetry';
+import { DEFAULT_DEVICE_CONFIG, type DeviceTuningConfig, type WifiScanNetwork } from '../types/telemetry';
+import { cn } from '../lib/cn';
 
 interface SettingsModalProps {
   open: boolean;
@@ -9,9 +24,13 @@ interface SettingsModalProps {
   deviceOnline: boolean;
   wsConnected: boolean;
   saving: boolean;
+  wifiScanResults: WifiScanNetwork[];
+  wifiScanning: boolean;
+  wifiScanTs: number;
   onClose: () => void;
   onSaveDeviceCfg: (cfg: DeviceTuningConfig) => void;
   onChangeWifi: (ssid: string, pass: string) => void;
+  onScanWifi: () => void;
 }
 
 interface NumFieldProps {
@@ -117,9 +136,13 @@ export function SettingsModal({
   deviceOnline,
   wsConnected,
   saving,
+  wifiScanResults,
+  wifiScanning,
+  wifiScanTs,
   onClose,
   onSaveDeviceCfg,
   onChangeWifi,
+  onScanWifi,
 }: SettingsModalProps) {
   const [draft, setDraft] = useState<DeviceTuningConfig>(deviceCfg ?? DEFAULT_DEVICE_CONFIG);
   const [isDirty, setIsDirty] = useState(false);
@@ -130,6 +153,7 @@ export function SettingsModal({
   const [wifiErr, setWifiErr] = useState<string | null>(null);
   const wasOpenRef = useRef(false);
   const dialogRef = useRef<HTMLDivElement>(null);
+  const wifiPassInputRef = useRef<HTMLInputElement>(null);
 
   useBodyScrollLock(open);
 
@@ -320,8 +344,80 @@ export function SettingsModal({
             {wifiOpen && (
               <div className="space-y-3 border-t border-[#334155] p-3.5">
                 <p className="text-[11px] leading-relaxed text-[#FDE68A]">
-                  ต้องยืนยันรหัส PIN ก่อนเปลี่ยน — หากเชื่อมต่อ Wi-Fi ใหม่ไม่สำเร็จ บอร์ดจะสลับกลับไปใช้เครือข่ายเดิมให้อัตโนมัติ (รองรับเฟิร์มแวร์ v1.0.29+)
+                  ต้องยืนยันรหัส PIN ก่อนสั่งสแกน/เปลี่ยน — หากเชื่อมต่อ Wi-Fi ใหม่ไม่สำเร็จ บอร์ดจะสลับกลับเครือข่ายเดิมอัตโนมัติ (เฟิร์มแวร์ v1.0.30+ รองรับสแกนจากแดชบอร์ด)
                 </p>
+
+                {/* Scan Button & Results List */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-[#CBD5E1]">
+                      เครือข่าย Wi-Fi ใกล้เคียง
+                    </span>
+                    <button
+                      type="button"
+                      disabled={wifiScanning || saving || !deviceOnline}
+                      onClick={onScanWifi}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#0284C7]/60 bg-[#0284C7]/20 px-2.5 text-[11px] font-bold text-[#7DD3FC] transition-colors hover:bg-[#0284C7]/35 disabled:opacity-50"
+                    >
+                      {wifiScanning ? (
+                        <Loader2 className="size-3.5 animate-spin" />
+                      ) : (
+                        <RefreshCw className="size-3.5" />
+                      )}
+                      {wifiScanning ? 'กำลังสแกน...' : 'สแกนหา Wi-Fi'}
+                    </button>
+                  </div>
+
+                  {wifiScanResults.length > 0 ? (
+                    <div className="esp-scroll max-h-40 space-y-1 overflow-y-auto overscroll-contain rounded-lg border border-[#334155] bg-[#0B1120] p-1.5">
+                      {wifiScanResults.map((net) => {
+                        const selected = wifiSsid === net.ssid;
+                        const sigColor =
+                          net.rssi >= -67
+                            ? 'text-[#34D399]'
+                            : net.rssi >= -78
+                              ? 'text-[#FBBF24]'
+                              : 'text-[#F87171]';
+                        return (
+                          <button
+                            key={net.ssid}
+                            type="button"
+                            onClick={() => {
+                              setWifiSsid(net.ssid);
+                              setWifiErr(null);
+                              if (net.enc) {
+                                window.setTimeout(() => wifiPassInputRef.current?.focus(), 40);
+                              }
+                            }}
+                            className={cn(
+                              'flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-2 text-left text-xs transition-colors',
+                              selected
+                                ? 'bg-[#0284C7]/25 text-white ring-1 ring-[#38BDF8]/60'
+                                : 'text-[#CBD5E1] hover:bg-[#1E293B] hover:text-white',
+                            )}
+                          >
+                            <span className="flex min-w-0 items-center gap-2">
+                              <Wifi className={cn('size-3.5 shrink-0', sigColor)} />
+                              <span className="truncate font-semibold">{net.ssid}</span>
+                            </span>
+                            <span className="flex shrink-0 items-center gap-1.5 font-mono text-[10px] text-[#94A3B8]">
+                              {net.enc && <Lock className="size-3 text-[#64748B]" />}
+                              <span className={sigColor}>{net.rssi} dBm</span>
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="rounded-lg border border-dashed border-[#334155] bg-[#0B1120]/60 px-3 py-2 text-center text-[11px] text-[#64748B]">
+                      {wifiScanning
+                        ? 'กำลังสั่ง ESP32-S3 สแกนเครือข่ายใกล้เคียง (~3–5 วินาที)...'
+                        : wifiScanTs > 0
+                          ? 'ไม่พบเครือข่าย Wi-Fi 2.4GHz ในบริเวณนี้'
+                          : 'กดปุ่ม "สแกนหา Wi-Fi" แล้วคลิกเลือกชื่อเพื่อกรอก SSID อัตโนมัติ'}
+                    </p>
+                  )}
+                </div>
 
                 <div>
                   <label htmlFor="remote-wifi-ssid" className="mb-1 block text-xs font-bold text-[#CBD5E1]">
@@ -337,7 +433,7 @@ export function SettingsModal({
                       setWifiSsid(e.target.value);
                       if (wifiErr) setWifiErr(null);
                     }}
-                    placeholder="กรอกชื่อ Wi-Fi 2.4GHz"
+                    placeholder="กรอกชื่อ Wi-Fi หรือคลิกเลือกจากรายการด้านบน"
                     className="w-full rounded-lg border border-[#334155] bg-[#020617] px-3 py-2 text-sm font-medium text-[#F8FAFC] placeholder:text-[#475569] focus:border-[#38BDF8] focus:outline-none focus:ring-1 focus:ring-[#38BDF8]"
                   />
                 </div>
@@ -348,6 +444,7 @@ export function SettingsModal({
                   </label>
                   <div className="relative">
                     <input
+                      ref={wifiPassInputRef}
                       id="remote-wifi-pass"
                       type={showWifiPass ? 'text' : 'password'}
                       maxLength={63}

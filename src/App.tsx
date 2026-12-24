@@ -38,6 +38,7 @@ import type {
   TelemetryPoint,
   TelemetryResponse,
   TimeRange,
+  WifiScanNetwork,
 } from './types/telemetry';
 
 const SHEET_URL = 'https://docs.google.com/spreadsheets/d/1e8HxbORsqzO6D2Q5c2klPxrFSKYKM7Bogkzkj6dAGkA/edit';
@@ -117,6 +118,9 @@ export default function App() {
   const [wsDeviceOnline, setWsDeviceOnline] = useState<boolean | null>(null);
   const [wsDeviceLastSeenMs, setWsDeviceLastSeenMs] = useState<number>(0);
   const [wsPinConfigured, setWsPinConfigured] = useState<boolean | undefined>(undefined);
+  const [wifiScanResults, setWifiScanResults] = useState<WifiScanNetwork[]>([]);
+  const [wifiScanTs, setWifiScanTs] = useState<number>(0);
+  const [wifiScanning, setWifiScanning] = useState(false);
   const [pinModal, setPinModal] = useState<{ open: boolean; cmd: RemoteCommand | null; label: string }>({
     open: false,
     cmd: null,
@@ -340,7 +344,18 @@ export default function App() {
             const nextCfg = msg.cfg as DeviceTuningConfig;
             setDeviceCfg((prev) => (sameCfg(prev, nextCfg) ? prev : nextCfg));
           }
+          if (Array.isArray(msg.wifiScan)) {
+            setWifiScanResults(msg.wifiScan as WifiScanNetwork[]);
+            if (typeof msg.wifiScanTs === 'number') setWifiScanTs(msg.wifiScanTs);
+          }
           setPendingCmd((msg.pendingCmd as PendingCommand | null | undefined) ?? null);
+        } else if (type === 'wifi_scan') {
+          if (Array.isArray(msg.nets)) {
+            setWifiScanResults(msg.nets as WifiScanNetwork[]);
+            setWifiScanTs(typeof msg.ts === 'number' ? msg.ts : Date.now());
+          }
+          setWifiScanning(false);
+          showToast('success', `สแกนพบเครือข่าย Wi-Fi ${(Array.isArray(msg.nets) ? msg.nets.length : 0)} เครือข่าย`);
         } else if (type === 'cfg') {
           if (msg.cfg && typeof msg.cfg === 'object') {
             const nextCfg = msg.cfg as DeviceTuningConfig;
@@ -399,6 +414,16 @@ export default function App() {
     };
   }, [config.realtimeUrl, showToast]);
 
+  // Safety timeout: never leave Wi-Fi scan spinner stuck forever
+  useEffect(() => {
+    if (!wifiScanning) return;
+    const t = window.setTimeout(() => {
+      setWifiScanning(false);
+      showToast('warning', 'ยังไม่ได้รับผลการสแกน Wi-Fi (ตรวจสอบว่าบอร์ดเป็น v1.0.30+)');
+    }, 20000);
+    return () => window.clearTimeout(t);
+  }, [wifiScanning, showToast]);
+
   // Safety timeout: never leave action buttons spinning forever if ESP32 doesn't ack
   useEffect(() => {
     if (!pendingCmd || !wsConnected) return;
@@ -438,6 +463,9 @@ export default function App() {
         if (res.pendingCmd) {
           setPendingCmd(res.pendingCmd);
         }
+        if (cmd.type === 'scan_wifi') {
+          setWifiScanning(true);
+        }
         showToast(
           'success',
           res.viaRealtime
@@ -460,6 +488,7 @@ export default function App() {
         } else {
           showToast('error', message);
           setPinModal({ open: false, cmd: null, label: '' });
+          if (cmd.type === 'scan_wifi') setWifiScanning(false);
         }
       } finally {
         setSendingCmd(false);
@@ -573,6 +602,10 @@ export default function App() {
       { type: 'set_wifi', ssid, pass },
       `เปลี่ยน Wi-Fi → ${ssid}`,
     );
+  };
+
+  const handleScanWifi = () => {
+    handleRequestCommand({ type: 'scan_wifi' }, 'สแกนหาเครือข่าย Wi-Fi ใกล้เคียง');
   };
 
   return (
@@ -770,9 +803,13 @@ export default function App() {
         deviceOnline={deviceOnline}
         wsConnected={wsConnected}
         saving={sendingCmd || Boolean(pendingCmd)}
+        wifiScanResults={wifiScanResults}
+        wifiScanning={wifiScanning}
+        wifiScanTs={wifiScanTs}
         onClose={() => setSettingsOpen(false)}
         onSaveDeviceCfg={handleSaveDeviceCfg}
         onChangeWifi={handleChangeWifi}
+        onScanWifi={handleScanWifi}
       />
 
       <PinControlModal
