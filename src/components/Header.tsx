@@ -138,8 +138,8 @@ export function Header({
           <button
             type="button"
             onClick={onOpenSettings}
-            title="ตั้งค่าการเชื่อมต่อ Google Sheet"
-            aria-label="ตั้งค่า"
+            title="ศูนย์การตั้งค่าอุปกรณ์"
+            aria-label="ศูนย์การตั้งค่าอุปกรณ์"
             className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#334155] bg-[#334155] px-2.5 text-xs font-bold text-[#F8FAFC] transition-all duration-200 hover:bg-[#475569] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8] sm:h-10 sm:px-3.5 sm:text-sm"
           >
             <Settings className="size-4" />

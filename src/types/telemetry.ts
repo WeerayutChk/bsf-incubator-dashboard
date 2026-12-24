@@ -41,18 +41,60 @@ export interface TelemetryStats {
   humidPct: number;
 }
 
+export interface DeviceTuningConfig {
+  t_set: number;
+  t_hys: number;
+  h_set: number;
+  h_hys: number;
+  dead_s: number;
+  hf_gap: number;
+  hf_on: number;
+  hf_rst: number;
+  hn_on: number;
+  hn_rst: number;
+  h_mon: number;
+  h_roff: number;
+  hm_gap: number;
+  hm_rat: number;
+  hm_pc: number;
+  hm_ph: number;
+  hm_cf: number;
+}
+
+export const DEFAULT_DEVICE_CONFIG: DeviceTuningConfig = {
+  t_set: 28.0,
+  t_hys: 0.5,
+  h_set: 60,
+  h_hys: 3,
+  dead_s: 5,
+  hf_gap: 2.5,
+  hf_on: 25,
+  hf_rst: 25,
+  hn_on: 15,
+  hn_rst: 45,
+  h_mon: 15,
+  h_roff: 60,
+  hm_gap: 1.2,
+  hm_rat: 0.2,
+  hm_pc: 90,
+  hm_ph: 30,
+  hm_cf: 15,
+};
+
 export type RemoteCommand =
   | { type: 'set_run'; value: 0 | 1 }
   | { type: 'manual'; target: 'heat' | 'cool' | 'humid'; value: 0 | 1 }
+  | { type: 'set_cfg'; cfg: DeviceTuningConfig }
   | { type: 'verify_pin' };
 
 export interface PendingCommand {
   id: number;
   ts: number;
   age_ms?: number;
-  type: 'set_run' | 'manual' | 'verify_pin';
+  type: 'set_run' | 'manual' | 'set_cfg' | 'verify_pin';
   target?: 'heat' | 'cool' | 'humid';
   value?: 0 | 1;
+  cfg?: DeviceTuningConfig;
 }
 
 export interface TelemetryResponse {

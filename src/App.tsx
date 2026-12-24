@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Code2, Eye, ExternalLink, Info, RefreshCw } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Eye, ExternalLink, Info, RefreshCw } from 'lucide-react';
 import { Header } from './components/Header';
 import { ArcGaugeCard } from './components/ArcGaugeCard';
 import { ActuatorStrip } from './components/ActuatorStrip';
@@ -14,7 +14,6 @@ import {
   getSessionPin,
   loadConfig,
   normalizeTelemetryRow,
-  saveConfig,
   sendRemoteCommand,
   setSessionPin,
   TelemetryFetchError,
@@ -33,6 +32,7 @@ import type {
   ChartMode,
   ConnectionMode,
   DashboardConfig,
+  DeviceTuningConfig,
   PendingCommand,
   RemoteCommand,
   TelemetryResponse,
@@ -47,7 +47,8 @@ interface ToastState {
 }
 
 export default function App() {
-  const [config, setConfig] = useState<DashboardConfig>(() => loadConfig());
+  const [config] = useState<DashboardConfig>(() => loadConfig());
+  const [deviceCfg, setDeviceCfg] = useState<DeviceTuningConfig | null>(null);
   const [range, setRange] = useState<TimeRange>('24h');
   const [chartMode, setChartMode] = useState<ChartMode>('both');
 
@@ -58,7 +59,6 @@ export default function App() {
   const [isFetching, setIsFetching] = useState(false);
 
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsTab, setSettingsTab] = useState<'connection' | 'script'>('connection');
   const [deviceInfoOpen, setDeviceInfoOpen] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
 
@@ -230,7 +230,14 @@ export default function App() {
           if (msg.latest && typeof msg.latest === 'object') {
             applyLivePoint(msg.latest as Record<string, unknown>, true);
           }
+          if (msg.cfg && typeof msg.cfg === 'object') {
+            setDeviceCfg(msg.cfg as DeviceTuningConfig);
+          }
           setPendingCmd((msg.pendingCmd as PendingCommand | null | undefined) ?? null);
+        } else if (type === 'cfg') {
+          if (msg.cfg && typeof msg.cfg === 'object') {
+            setDeviceCfg(msg.cfg as DeviceTuningConfig);
+          }
         } else if (type === 'telemetry') {
           if (msg.latest && typeof msg.latest === 'object') {
             applyLivePoint(msg.latest as Record<string, unknown>, false);
@@ -240,6 +247,9 @@ export default function App() {
         } else if (type === 'ack') {
           if (msg.latest && typeof msg.latest === 'object') {
             applyLivePoint(msg.latest as Record<string, unknown>, true);
+          }
+          if (msg.cfg && typeof msg.cfg === 'object') {
+            setDeviceCfg(msg.cfg as DeviceTuningConfig);
           }
           setPendingCmd((msg.pendingCmd as PendingCommand | null | undefined) ?? null);
           showToast(
@@ -360,11 +370,9 @@ export default function App() {
         showToast(
           'warning',
           wsConnected
-            ? 'ยังไม่ได้ตั้งค่า CONTROL_PIN ใน Cloudflare Worker (wrangler secret put CONTROL_PIN)'
-            : 'ยังไม่ได้ตั้งค่า CONTROL_PIN ใน Script Properties ของ Apps Script',
+            ? 'ยังไม่ได้ตั้งค่า CONTROL_PIN ใน Cloudflare Worker'
+            : 'ยังไม่ได้ตั้งค่า CONTROL_PIN ในระบบควบคุม',
         );
-        setSettingsTab(wsConnected ? 'connection' : 'script');
-        setSettingsOpen(true);
         return;
       }
       if (sessionPin) {
@@ -417,10 +425,12 @@ export default function App() {
     return null;
   }, [latest, rows]);
 
-  const tSet = latest?.t_set ?? 28.0;
-  const hSet = latest?.h_set ?? 60.0;
-  const tColors = tempToColor(lastValidTemp ?? 28.0, tSet, config.tempHys);
-  const hColors = humToColor(lastValidHum ?? 60.0, hSet, config.humHys);
+  const effectiveTempHys = deviceCfg?.t_hys ?? config.tempHys;
+  const effectiveHumHys = deviceCfg?.h_hys ?? config.humHys;
+  const tSet = latest?.t_set ?? deviceCfg?.t_set ?? 28.0;
+  const hSet = latest?.h_set ?? deviceCfg?.h_set ?? 60.0;
+  const tColors = tempToColor(lastValidTemp ?? 28.0, tSet, effectiveTempHys);
+  const hColors = humToColor(lastValidHum ?? 60.0, hSet, effectiveHumHys);
   const isInitialLoading = !data && isFetching;
   const thermalBadge = isInitialLoading
     ? { label: 'CONNECTING', labelTh: 'กำลังเชื่อมต่อ Google Sheet', bg: '#334155', pulse: false, spinner: true, textColor: '#E2E8F0' }
@@ -435,19 +445,12 @@ export default function App() {
     document.getElementById('history-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
-  const handleSaveConfig = (next: DashboardConfig) => {
-    saveConfig(next);
-    setConfig(next);
-  };
-
-  const openScriptSetup = () => {
-    setSettingsTab('script');
-    setSettingsOpen(true);
-  };
-
-  const openConnectionSettings = () => {
-    setSettingsTab('connection');
-    setSettingsOpen(true);
+  const handleSaveDeviceCfg = (nextCfg: DeviceTuningConfig) => {
+    setSettingsOpen(false);
+    handleRequestCommand(
+      { type: 'set_cfg', cfg: nextCfg },
+      `บันทึกตั้งค่าอุปกรณ์ (T=${nextCfg.t_set.toFixed(1)}°C, H=${nextCfg.h_set}%, H=${nextCfg.hf_on}/${nextCfg.hf_rst}s · ${nextCfg.hn_on}/${nextCfg.hn_rst}s)`,
+    );
   };
 
   return (
@@ -462,7 +465,7 @@ export default function App() {
         isFetching={isFetching}
         lastUpdatedText={latest?.ts ? formatRelativeTime(latest.ts, nowTick) : 'กำลังโหลด...'}
         onRefresh={() => void loadData(range, config, true)}
-        onOpenSettings={openConnectionSettings}
+        onOpenSettings={() => setSettingsOpen(true)}
       />
 
       <main className="mx-auto flex w-full max-w-7xl flex-col gap-3 px-1.5 py-3 sm:gap-5 sm:px-5 sm:py-5 lg:px-6 lg:py-6">
@@ -513,14 +516,6 @@ export default function App() {
             <div className="flex shrink-0 flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={openScriptSetup}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#F59E0B] px-3 text-xs font-extrabold text-[#0F172A] transition-colors hover:bg-[#FBBF24]"
-              >
-                <Code2 className="size-3.5" />
-                ดูโค้ด Code.gs
-              </button>
-              <button
-                type="button"
                 onClick={() => void loadData(range, config, true)}
                 className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#F59E0B]/40 bg-[#0F172A]/60 px-3 text-xs font-bold text-[#FDE68A] transition-colors hover:bg-[#0F172A]"
               >
@@ -544,7 +539,7 @@ export default function App() {
             min={0}
             max={50}
             target={tSet}
-            hys={config.tempHys}
+            hys={effectiveTempHys}
             strokeColor={tColors.stroke}
             valueColor={tColors.text}
             hoverBorderColor={tColors.stroke}
@@ -554,7 +549,7 @@ export default function App() {
             badgeTextColor={thermalBadge.textColor}
             badgePulse={thermalBadge.pulse}
             badgeSpinner={thermalBadge.spinner}
-            targetDisplay={`Set: ${tSet.toFixed(1)} °C (±${config.tempHys.toFixed(1)})`}
+            targetDisplay={`Set: ${tSet.toFixed(1)} °C (±${effectiveTempHys.toFixed(1)})`}
             deltaDisplay={
               tDelta !== null
                 ? `Δ ${tDelta >= 0 ? '+' : ''}${tDelta.toFixed(2)} °C`
@@ -573,7 +568,7 @@ export default function App() {
             min={0}
             max={100}
             target={hSet}
-            hys={config.humHys}
+            hys={effectiveHumHys}
             strokeColor={hColors.stroke}
             valueColor={hColors.text}
             hoverBorderColor="#06B6D4"
@@ -581,7 +576,7 @@ export default function App() {
             badgeSubLabel={humidOn ? 'กำลังพ่นหมอก' : 'ปิดเครื่องพ่น'}
             badgeBg={humidOn ? '#0891B2' : '#475569'}
             badgePulse={humidOn}
-            targetDisplay={`Set: ${Math.round(hSet)} % (±${Math.round(config.humHys)})`}
+            targetDisplay={`Set: ${Math.round(hSet)} % (±${Math.round(effectiveHumHys)})`}
             deltaDisplay={
               hDelta !== null
                 ? `Δ ${hDelta >= 0 ? '+' : ''}${hDelta.toFixed(1)} %`
@@ -643,24 +638,18 @@ export default function App() {
               Google Sheet
               <ExternalLink className="size-3" />
             </a>
-            <button
-              type="button"
-              onClick={openScriptSetup}
-              className="text-[#94A3B8] transition-colors hover:text-[#38BDF8]"
-            >
-              Apps Script Guide
-            </button>
           </div>
         </footer>
       </main>
 
       <SettingsModal
-        key={`${settingsOpen}-${settingsTab}`}
         open={settingsOpen}
-        config={config}
-        initialTab={settingsTab}
+        deviceCfg={deviceCfg}
+        deviceOnline={deviceOnline}
+        wsConnected={wsConnected}
+        saving={sendingCmd || Boolean(pendingCmd)}
         onClose={() => setSettingsOpen(false)}
-        onSave={handleSaveConfig}
+        onSaveDeviceCfg={handleSaveDeviceCfg}
       />
 
       <PinControlModal
@@ -684,12 +673,12 @@ export default function App() {
         latest={latest}
         deviceOnline={deviceOnline}
         sensorOk={sensorOk}
-        pinConfigured={data?.pinConfigured}
+        pinConfigured={wsConnected ? wsPinConfigured : data?.pinConfigured}
         hasSessionPin={Boolean(sessionPin)}
         pendingCmd={pendingCmd}
         onClose={() => setDeviceInfoOpen(false)}
         onLockPin={handleLockPin}
-        onOpenSettings={openConnectionSettings}
+        onOpenSettings={() => setSettingsOpen(true)}
       />
     </div>
   );

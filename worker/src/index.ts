@@ -25,13 +25,81 @@ export interface TelemetryState {
   rssi: number;
 }
 
+export interface DeviceConfig {
+  t_set: number;
+  t_hys: number;
+  h_set: number;
+  h_hys: number;
+  dead_s: number;
+  hf_gap: number;
+  hf_on: number;
+  hf_rst: number;
+  hn_on: number;
+  hn_rst: number;
+  h_mon: number;
+  h_roff: number;
+  hm_gap: number;
+  hm_rat: number;
+  hm_pc: number;
+  hm_ph: number;
+  hm_cf: number;
+}
+
 export interface PendingCmd {
   id: number;
   ts: number;
-  type: 'set_run' | 'manual';
+  type: 'set_run' | 'manual' | 'set_cfg';
   target?: 'heat' | 'cool' | 'humid';
-  value: 0 | 1;
+  value?: 0 | 1;
+  cfg?: DeviceConfig;
   age_ms?: number;
+}
+
+function clampNum(v: unknown, fallback: number, lo: number, hi: number): number {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(lo, Math.min(hi, n));
+}
+
+function sanitizeDeviceConfig(raw: Record<string, unknown>, base?: Partial<DeviceConfig>): DeviceConfig {
+  const d: DeviceConfig = {
+    t_set: base?.t_set ?? 28.0,
+    t_hys: base?.t_hys ?? 0.5,
+    h_set: base?.h_set ?? 60,
+    h_hys: base?.h_hys ?? 3,
+    dead_s: base?.dead_s ?? 5,
+    hf_gap: base?.hf_gap ?? 2.5,
+    hf_on: base?.hf_on ?? 25,
+    hf_rst: base?.hf_rst ?? 25,
+    hn_on: base?.hn_on ?? 15,
+    hn_rst: base?.hn_rst ?? 45,
+    h_mon: base?.h_mon ?? 15,
+    h_roff: base?.h_roff ?? 60,
+    hm_gap: base?.hm_gap ?? 1.2,
+    hm_rat: base?.hm_rat ?? 0.2,
+    hm_pc: base?.hm_pc ?? 90,
+    hm_ph: base?.hm_ph ?? 30,
+    hm_cf: base?.hm_cf ?? 15,
+  };
+  return {
+    t_set: Number(clampNum(raw.t_set, d.t_set, 15, 48).toFixed(1)),
+    t_hys: Number(clampNum(raw.t_hys, d.t_hys, 0.2, 3).toFixed(1)),
+    h_set: Math.round(clampNum(raw.h_set, d.h_set, 20, 95)),
+    h_hys: Math.round(clampNum(raw.h_hys, d.h_hys, 1, 15)),
+    dead_s: Math.round(clampNum(raw.dead_s, d.dead_s, 2, 30)),
+    hf_gap: Number(clampNum(raw.hf_gap, d.hf_gap, 0.5, 6).toFixed(1)),
+    hf_on: Math.round(clampNum(raw.hf_on, d.hf_on, 10, 60)),
+    hf_rst: Math.round(clampNum(raw.hf_rst, d.hf_rst, 10, 90)),
+    hn_on: Math.round(clampNum(raw.hn_on, d.hn_on, 10, 45)),
+    hn_rst: Math.round(clampNum(raw.hn_rst, d.hn_rst, 15, 120)),
+    h_mon: Math.round(clampNum(raw.h_mon, d.h_mon, 10, 45)),
+    h_roff: Math.round(clampNum(raw.h_roff, d.h_roff, 20, 180)),
+    hm_gap: Number(clampNum(raw.hm_gap, d.hm_gap, 0.3, 5).toFixed(1)),
+    hm_rat: Number(clampNum(raw.hm_rat, d.hm_rat, 0.05, 1).toFixed(2)),
+    hm_pc: Math.round(clampNum(raw.hm_pc, d.hm_pc, 15, 300)),
+    hm_ph: Math.round(clampNum(raw.hm_ph, d.hm_ph, 10, 180)),
+    hm_cf: Math.round(clampNum(raw.hm_cf, d.hm_cf, 0, 60)),
+  };
 }
 
 interface PinGuardState {
@@ -91,6 +159,7 @@ function normalizeTelemetry(raw: Record<string, unknown>): TelemetryState {
 
 export class IncubatorHub extends DurableObject<Env> {
   private latestState: TelemetryState | null = null;
+  private latestCfg: DeviceConfig | null = null;
   private lastDeviceSeenMs = 0;
   private lastDiag: Record<string, unknown> | null = null;
   private pendingCmd: PendingCmd | null = null;
@@ -106,14 +175,16 @@ export class IncubatorHub extends DurableObject<Env> {
 
   private async ensureHydrated(): Promise<void> {
     if (this.hydrated) return;
-    const [latest, lastSeen, pinGuard, pendingCmd, lastDiag] = await Promise.all([
+    const [latest, latestCfg, lastSeen, pinGuard, pendingCmd, lastDiag] = await Promise.all([
       this.ctx.storage.get<TelemetryState>('latest'),
+      this.ctx.storage.get<DeviceConfig>('latestCfg'),
       this.ctx.storage.get<number>('lastDeviceSeenMs'),
       this.ctx.storage.get<PinGuardState>('pinGuard'),
       this.ctx.storage.get<PendingCmd>('pendingCmd'),
       this.ctx.storage.get<Record<string, unknown>>('lastDiag'),
     ]);
     this.latestState = latest ?? null;
+    this.latestCfg = latestCfg ?? null;
     this.lastDeviceSeenMs = lastSeen ?? 0;
     this.pinGuard = pinGuard ?? { fails: 0, lockUntil: 0 };
     this.pendingCmd = pendingCmd ?? null;
@@ -224,6 +295,7 @@ export class IncubatorHub extends DurableObject<Env> {
           deviceOnline: this.isDeviceConnected(),
           lastSeenMs: this.lastDeviceSeenMs,
           latest: this.latestState,
+          cfg: this.latestCfg,
           pendingCmd: this.getActivePendingCmd(),
           pinConfigured: Boolean((this.env.CONTROL_PIN || '').trim()),
         }),
@@ -240,6 +312,7 @@ export class IncubatorHub extends DurableObject<Env> {
         clients: this.getClientSockets().length,
         lastSeenMs: this.lastDeviceSeenMs,
         latest: this.latestState,
+        cfg: this.latestCfg,
         diag: this.lastDiag,
         pendingCmd: this.getActivePendingCmd(),
         pinConfigured: Boolean((this.env.CONTROL_PIN || '').trim()),
@@ -347,6 +420,17 @@ export class IncubatorHub extends DurableObject<Env> {
         type: 'manual',
         target,
         value: cmdIn.value ? 1 : 0,
+      };
+    } else if (type === 'set_cfg') {
+      if (!cmdIn.cfg || typeof cmdIn.cfg !== 'object') {
+        return jsonRes({ ok: false, code: 'INVALID_CFG', error: 'Missing cfg object' }, 400);
+      }
+      const cleanCfg = sanitizeDeviceConfig(cmdIn.cfg as Record<string, unknown>, this.latestCfg ?? undefined);
+      cleanCmd = {
+        id: nowMs,
+        ts: nowMs,
+        type: 'set_cfg',
+        cfg: cleanCfg,
       };
     } else {
       return jsonRes({ ok: false, code: 'INVALID_CMD', error: 'Unknown command type' }, 400);
@@ -482,6 +566,22 @@ export class IncubatorHub extends DurableObject<Env> {
       return;
     }
 
+    if (msgType === 'cfg' && msg.cfg && typeof msg.cfg === 'object') {
+      const cfg = sanitizeDeviceConfig(msg.cfg as Record<string, unknown>, this.latestCfg ?? undefined);
+      this.latestCfg = cfg;
+      await Promise.all([
+        this.ctx.storage.put('latestCfg', cfg),
+        this.ctx.storage.put('lastDeviceSeenMs', nowMs),
+      ]);
+      this.broadcastClients({
+        type: 'cfg',
+        cfg,
+        deviceOnline: true,
+        lastSeenMs: nowMs,
+      });
+      return;
+    }
+
     if (msgType === 'ack') {
       const ackId = Number(msg.id ?? 0);
       if (this.pendingCmd && ackId >= this.pendingCmd.id) {
@@ -489,12 +589,17 @@ export class IncubatorHub extends DurableObject<Env> {
         await this.ctx.storage.delete('pendingCmd');
       }
       let state: TelemetryState | null = this.latestState;
+      const writes: Promise<unknown>[] = [this.ctx.storage.put('lastDeviceSeenMs', nowMs)];
       if (msg.state && typeof msg.state === 'object') {
         state = normalizeTelemetry(msg.state as Record<string, unknown>);
         this.latestState = state;
-        await this.ctx.storage.put('latest', state);
+        writes.push(this.ctx.storage.put('latest', state));
       }
-      await this.ctx.storage.put('lastDeviceSeenMs', nowMs);
+      if (msg.cfg && typeof msg.cfg === 'object') {
+        this.latestCfg = sanitizeDeviceConfig(msg.cfg as Record<string, unknown>, this.latestCfg ?? undefined);
+        writes.push(this.ctx.storage.put('latestCfg', this.latestCfg));
+      }
+      await Promise.all(writes);
 
       this.broadcastClients({
         type: 'ack',
@@ -504,6 +609,7 @@ export class IncubatorHub extends DurableObject<Env> {
         deviceOnline: true,
         lastSeenMs: nowMs,
         latest: state,
+        cfg: this.latestCfg,
         pendingCmd: this.getActivePendingCmd(),
       });
     }
