@@ -51,16 +51,9 @@ export function Header({
             </svg>
           </div>
           <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <h1 className="truncate text-sm font-extrabold tracking-wide text-[#F8FAFC] sm:text-base lg:text-lg">
-                BSF INCUBATOR
-              </h1>
-              {fw && (
-                <span className="hidden rounded border border-[#334155] bg-[#0F172A] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[#38BDF8] sm:inline-flex">
-                  v{fw}
-                </span>
-              )}
-            </div>
+            <h1 className="truncate text-sm font-extrabold tracking-wide text-[#F8FAFC] sm:text-base lg:text-lg">
+              BSF INCUBATOR
+            </h1>
             <p className="truncate text-[11px] text-[#94A3B8] sm:text-xs">
               {mode === 'demo'
                 ? 'โหมดตัวอย่าง (Preview)'

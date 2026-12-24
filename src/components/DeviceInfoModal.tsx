@@ -96,9 +96,9 @@ export function DeviceInfoModal({
           {/* Info Grid */}
           <div className="grid grid-cols-2 gap-2.5 text-xs">
             <div className="rounded-xl border border-[#334155] bg-[#0B1120] p-3">
-              <p className="text-[#94A3B8]">Firmware</p>
-              <p className="mt-0.5 font-mono font-bold text-[#38BDF8]">
-                {latest?.fw ? `v${latest.fw}` : '--'}
+              <p className="text-[#94A3B8]">สถานะเชื่อมต่อ</p>
+              <p className={`mt-0.5 font-bold ${deviceOnline ? 'text-[#34D399]' : 'text-[#F87171]'}`}>
+                {deviceOnline ? 'ออนไลน์' : 'ออฟไลน์'}
               </p>
             </div>
             <div className="rounded-xl border border-[#334155] bg-[#0B1120] p-3">
@@ -144,9 +144,8 @@ export function DeviceInfoModal({
               </span>
             </div>
             {latest?.ts && (
-              <p className="mt-1 text-right font-mono text-[11px] text-[#64748B]">
+              <p className="mt-0.5 text-right font-mono text-[11px] text-[#64748B]">
                 {formatThaiDateTime(latest.ts)}
-                {latest?.fw ? ` · Firmware v${latest.fw}` : ''}
               </p>
             )}
           </div>
