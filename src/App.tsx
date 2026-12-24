@@ -80,6 +80,7 @@ export default function App() {
   const abortRef = useRef<AbortController | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const lastLiveAppendRef = useRef<number>(0);
+  const wsConnectedRef = useRef<boolean>(false);
 
   const showToast = useCallback((kind: ToastState['kind'], text: string) => {
     setToast({ kind, text });
@@ -96,11 +97,25 @@ export default function App() {
 
       try {
         const res = await fetchTelemetry(cfg, targetRange, 400, ctrl.signal);
-        setData(res);
+        setData((prev) => {
+          // When WebSocket is live, keep live latest state instead of overwriting with older Sheet row
+          if (wsConnectedRef.current && prev?.source === 'cloudflare-ws' && prev.latest) {
+            return {
+              ...res,
+              source: 'cloudflare-ws',
+              latest: prev.latest,
+              rows: res.rows.length > 0 ? [...res.rows.slice(0, -1), prev.latest] : [prev.latest],
+              stats: computeStats(res.rows.length > 0 ? [...res.rows.slice(0, -1), prev.latest] : [prev.latest]),
+            };
+          }
+          return res;
+        });
         setMode('live');
         setErrorMsg(null);
         setErrorCode(null);
-        setPendingCmd(res.pendingCmd ?? null);
+        if (!wsConnectedRef.current) {
+          setPendingCmd(res.pendingCmd ?? null);
+        }
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') return;
         const message = err instanceof Error ? err.message : 'ไม่สามารถดึงข้อมูลได้';
@@ -189,6 +204,7 @@ export default function App() {
 
       ws.onopen = () => {
         retryMs = 2000;
+        wsConnectedRef.current = true;
         setWsConnected(true);
         pingTimer = window.setInterval(() => {
           if (ws && ws.readyState === WebSocket.OPEN) ws.send('ping');
@@ -234,6 +250,7 @@ export default function App() {
       };
 
       ws.onclose = () => {
+        wsConnectedRef.current = false;
         setWsConnected(false);
         if (pingTimer) {
           window.clearInterval(pingTimer);
@@ -253,12 +270,23 @@ export default function App() {
     connect();
     return () => {
       closed = true;
+      wsConnectedRef.current = false;
       setWsConnected(false);
       if (pingTimer) window.clearInterval(pingTimer);
       if (reconnectTimer) window.clearTimeout(reconnectTimer);
       ws?.close();
     };
   }, [config.realtimeUrl, range, showToast]);
+
+  // Safety timeout: never leave action buttons spinning forever if ESP32 doesn't ack
+  useEffect(() => {
+    if (!pendingCmd || !wsConnected) return;
+    const t = window.setTimeout(() => {
+      setPendingCmd(null);
+      showToast('warning', 'ESP32 ยังไม่ยืนยันคำสั่งภายใน 12 วินาที (ตรวจสอบเฟิร์มแวร์/สัญญาณ)');
+    }, 12000);
+    return () => window.clearTimeout(t);
+  }, [pendingCmd, wsConnected, showToast]);
 
   // Auto-polling interval (slows to 60s for history sync when WebSocket is active!)
   useEffect(() => {

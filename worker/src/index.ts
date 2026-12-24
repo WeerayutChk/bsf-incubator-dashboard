@@ -92,7 +92,9 @@ function normalizeTelemetry(raw: Record<string, unknown>): TelemetryState {
 export class IncubatorHub extends DurableObject<Env> {
   private latestState: TelemetryState | null = null;
   private lastDeviceSeenMs = 0;
+  private lastDiag: Record<string, unknown> | null = null;
   private pendingCmd: PendingCmd | null = null;
+  private lastRetryPushMs = 0;
   private pinGuard: PinGuardState = { fails: 0, lockUntil: 0 };
   private hydrated = false;
 
@@ -104,23 +106,27 @@ export class IncubatorHub extends DurableObject<Env> {
 
   private async ensureHydrated(): Promise<void> {
     if (this.hydrated) return;
-    const [latest, lastSeen, pinGuard] = await Promise.all([
+    const [latest, lastSeen, pinGuard, pendingCmd, lastDiag] = await Promise.all([
       this.ctx.storage.get<TelemetryState>('latest'),
       this.ctx.storage.get<number>('lastDeviceSeenMs'),
       this.ctx.storage.get<PinGuardState>('pinGuard'),
+      this.ctx.storage.get<PendingCmd>('pendingCmd'),
+      this.ctx.storage.get<Record<string, unknown>>('lastDiag'),
     ]);
     this.latestState = latest ?? null;
     this.lastDeviceSeenMs = lastSeen ?? 0;
     this.pinGuard = pinGuard ?? { fails: 0, lockUntil: 0 };
+    this.pendingCmd = pendingCmd ?? null;
+    this.lastDiag = lastDiag ?? null;
     this.hydrated = true;
   }
 
   private getDeviceSockets(): WebSocket[] {
-    return this.ctx.getWebSockets('device').filter((ws) => ws.readyState === WebSocket.READY_STATE_OPEN);
+    return this.ctx.getWebSockets('device').filter((ws) => ws.readyState === 1);
   }
 
   private getClientSockets(): WebSocket[] {
-    return this.ctx.getWebSockets('client').filter((ws) => ws.readyState === WebSocket.READY_STATE_OPEN);
+    return this.ctx.getWebSockets('client').filter((ws) => ws.readyState === 1);
   }
 
   private isDeviceConnected(): boolean {
@@ -234,6 +240,7 @@ export class IncubatorHub extends DurableObject<Env> {
         clients: this.getClientSockets().length,
         lastSeenMs: this.lastDeviceSeenMs,
         latest: this.latestState,
+        diag: this.lastDiag,
         pendingCmd: this.getActivePendingCmd(),
         pinConfigured: Boolean((this.env.CONTROL_PIN || '').trim()),
       });
@@ -358,6 +365,8 @@ export class IncubatorHub extends DurableObject<Env> {
     }
 
     this.pendingCmd = { ...cleanCmd };
+    this.lastRetryPushMs = nowMs;
+    await this.ctx.storage.put('pendingCmd', this.pendingCmd);
     const outbound = JSON.stringify({ type: 'cmd', cmd: cleanCmd });
     let delivered = false;
     for (const ws of deviceSockets) {
@@ -371,6 +380,7 @@ export class IncubatorHub extends DurableObject<Env> {
 
     if (!delivered) {
       this.pendingCmd = null;
+      await this.ctx.storage.delete('pendingCmd');
       return jsonRes({ ok: false, code: 'DEVICE_OFFLINE', error: 'ส่งคำสั่งไป ESP32-S3 ไม่สำเร็จ' }, 503);
     }
 
@@ -409,8 +419,15 @@ export class IncubatorHub extends DurableObject<Env> {
     if (msgType === 'telemetry') {
       const state = normalizeTelemetry(msg);
       this.latestState = state;
-      await this.ctx.storage.put('latest', state);
-      await this.ctx.storage.put('lastDeviceSeenMs', nowMs);
+      const writes: Promise<unknown>[] = [
+        this.ctx.storage.put('latest', state),
+        this.ctx.storage.put('lastDeviceSeenMs', nowMs),
+      ];
+      if (msg.diag && typeof msg.diag === 'object') {
+        this.lastDiag = msg.diag as Record<string, unknown>;
+        writes.push(this.ctx.storage.put('lastDiag', this.lastDiag));
+      }
+      await Promise.all(writes);
 
       this.broadcastClients({
         type: 'telemetry',
@@ -418,6 +435,44 @@ export class IncubatorHub extends DurableObject<Env> {
         lastSeenMs: nowMs,
         latest: state,
       });
+
+      // Auto-retry any un-acked pending command over the active device socket
+      const pending = this.getActivePendingCmd();
+      if (pending && nowMs - this.lastRetryPushMs >= 2000) {
+        this.lastRetryPushMs = nowMs;
+        try {
+          ws.send(JSON.stringify({ type: 'cmd', cmd: pending }));
+        } catch {
+          // ignore
+        }
+      }
+      return;
+    }
+
+    // Forward batched 10s telemetry rows to Google Apps Script (so ESP32 only needs 1 TLS session!)
+    if (msgType === 'sheet_batch' && Array.isArray(msg.rows) && msg.rows.length > 0) {
+      const scriptUrl = this.env.APPS_SCRIPT_URL || DEFAULT_APPS_SCRIPT_URL;
+      const bodyStr = JSON.stringify({ rows: msg.rows });
+      this.ctx.waitUntil(
+        fetch(scriptUrl, {
+          method: 'POST',
+          redirect: 'follow',
+          headers: { 'Content-Type': 'application/json' },
+          body: bodyStr,
+        })
+          .then((res) => {
+            try {
+              if (ws.readyState === 1) {
+                ws.send(JSON.stringify({ type: 'sheet_ack', ok: res.ok, count: msg.rows.length }));
+              }
+            } catch {
+              // ignore
+            }
+          })
+          .catch(() => {
+            // ignore transient upstream failure; ESP32 will retry next minute
+          }),
+      );
       return;
     }
 
@@ -425,6 +480,7 @@ export class IncubatorHub extends DurableObject<Env> {
       const ackId = Number(msg.id ?? 0);
       if (this.pendingCmd && ackId >= this.pendingCmd.id) {
         this.pendingCmd = null;
+        await this.ctx.storage.delete('pendingCmd');
       }
       let state: TelemetryState | null = this.latestState;
       if (msg.state && typeof msg.state === 'object') {
