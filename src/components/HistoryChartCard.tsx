@@ -1,0 +1,375 @@
+import { useMemo } from 'react';
+import {
+  CartesianGrid,
+  Line,
+  LineChart,
+  ReferenceLine,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import { cn } from '../lib/cn';
+import { formatThaiDateTime, formatThaiTime, isValidHum, isValidTemp } from '../lib/theme';
+import type { ChartMode, TelemetryPoint, TelemetryStats, TimeRange } from '../types/telemetry';
+
+interface HistoryChartCardProps {
+  rows: TelemetryPoint[];
+  latest: TelemetryPoint | null;
+  stats: TelemetryStats;
+  mode: ChartMode;
+  range: TimeRange;
+  onModeChange: (mode: ChartMode) => void;
+  onRangeChange: (range: TimeRange) => void;
+  loading?: boolean;
+}
+
+interface ChartDatum {
+  ts: string;
+  label: string;
+  temp: number | null;
+  hum: number | null;
+  st: string;
+}
+
+const MODE_BUTTONS: { id: ChartMode; label: string; activeClass: string }[] = [
+  { id: 'temp', label: 'TEMP', activeClass: 'bg-[#F59E0B] text-[#0F172A]' },
+  { id: 'hum', label: 'HUM', activeClass: 'bg-[#0891B2] text-white' },
+  { id: 'both', label: 'BOTH', activeClass: 'bg-[#10B981] text-white' },
+];
+
+const RANGE_BUTTONS: { id: TimeRange; label: string }[] = [
+  { id: '1h', label: '1H' },
+  { id: '6h', label: '6H' },
+  { id: '24h', label: '24H' },
+  { id: '7d', label: '7D' },
+];
+
+function CustomTooltip({
+  active,
+  payload,
+}: {
+  active?: boolean;
+  payload?: { payload: ChartDatum }[];
+}) {
+  if (!active || !payload || payload.length === 0) return null;
+  const d = payload[0].payload;
+  return (
+    <div className="rounded-xl border border-[#334155] bg-[#0F172A]/95 px-3 py-2.5 shadow-xl backdrop-blur-md">
+      <p className="mb-1.5 font-mono text-[11px] font-medium text-[#94A3B8]">
+        {formatThaiDateTime(d.ts)}
+      </p>
+      <div className="space-y-1 text-xs">
+        {d.temp !== null && (
+          <div className="flex items-center justify-between gap-4">
+            <span className="inline-flex items-center gap-1.5 text-[#CBD5E1]">
+              <span className="size-2 rounded-full bg-[#F59E0B]" />
+              Temp
+            </span>
+            <span className="font-mono font-bold text-[#F59E0B] tabular-nums">
+              {d.temp.toFixed(2)} °C
+            </span>
+          </div>
+        )}
+        {d.hum !== null && (
+          <div className="flex items-center justify-between gap-4">
+            <span className="inline-flex items-center gap-1.5 text-[#CBD5E1]">
+              <span className="size-2 rounded-full bg-[#06B6D4]" />
+              Hum
+            </span>
+            <span className="font-mono font-bold text-[#38BDF8] tabular-nums">
+              {d.hum.toFixed(2)} %RH
+            </span>
+          </div>
+        )}
+        <div className="mt-1 flex items-center justify-between gap-4 border-t border-[#334155] pt-1">
+          <span className="text-[#94A3B8]">State</span>
+          <span className="font-mono font-semibold text-[#F8FAFC]">{d.st}</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Matches ESP32 History Screen (build_graph_screen in ui_manager.h):
+ * - Header: HISTORY + TEMP (#F59E0B) / HUM (#0891B2) / BOTH (#10B981)
+ * - Plot: #0B1120 inner bg, #263449 grid, #F59E0B temp line, #06B6D4 hum line, #64748B ref line
+ * - Stats Strip: NOW | SET | MIN | AVG | MAX
+ * - Range selector: 1H / 6H / 24H / 7D (#0284C7 active)
+ */
+export function HistoryChartCard({
+  rows,
+  latest,
+  stats,
+  mode,
+  range,
+  onModeChange,
+  onRangeChange,
+  loading = false,
+}: HistoryChartCardProps) {
+  const showT = mode === 'temp' || mode === 'both';
+  const showH = mode === 'hum' || mode === 'both';
+  const includeDate = range === '24h' || range === '7d';
+
+  const data = useMemo<ChartDatum[]>(() => {
+    return rows.map((r) => ({
+      ts: r.ts,
+      label: formatThaiTime(r.ts, includeDate),
+      temp: isValidTemp(r.t) ? Number(r.t.toFixed(2)) : null,
+      hum: isValidHum(r.h) ? Number(r.h.toFixed(2)) : null,
+      st: r.st,
+    }));
+  }, [rows, includeDate]);
+
+  const tSet = latest?.t_set ?? 28;
+  const hSet = latest?.h_set ?? 65;
+
+  // Auto-scale Y axes using same padding algorithm as ui_manager.h
+  const tDomain = useMemo<[number, number]>(() => {
+    if (stats.validCount === 0) return [15, 45];
+    const mn = Math.min(stats.tMin, tSet);
+    const mx = Math.max(stats.tMax, tSet);
+    const pad = Math.max(1.5, (mx - mn) * 0.15);
+    let lo = Math.floor((mn - pad) * 10) / 10;
+    let hi = Math.ceil((mx + pad) * 10) / 10;
+    if (hi - lo < 4) {
+      lo -= 2;
+      hi += 2;
+    }
+    return [Number(lo.toFixed(1)), Number(hi.toFixed(1))];
+  }, [stats, tSet]);
+
+  const hDomain = useMemo<[number, number]>(() => {
+    if (stats.validCount === 0) return [0, 100];
+    const mn = Math.min(stats.hMin, hSet);
+    const mx = Math.max(stats.hMax, hSet);
+    const pad = Math.max(5, (mx - mn) * 0.15);
+    let lo = Math.max(0, Math.floor(mn - pad));
+    let hi = Math.min(100, Math.ceil(mx + pad));
+    if (hi - lo < 10) {
+      lo = Math.max(0, lo - 5);
+      hi = Math.min(100, hi + 5);
+    }
+    return [lo, hi];
+  }, [stats, hSet]);
+
+  const curTemp = latest && isValidTemp(latest.t) ? latest.t : stats.tAvg;
+  const curHum = latest && isValidHum(latest.h) ? latest.h : stats.hAvg;
+
+  return (
+    <section
+      id="history-section"
+      aria-label="กราฟประวัติอุณหภูมิและความชื้น"
+      className="flex flex-col gap-3 rounded-2xl border border-[#334155] bg-[#1E293B] p-3.5 shadow-lg shadow-black/25 sm:p-5"
+    >
+      {/* Header Row: Title + TEMP / HUM / BOTH buttons */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2.5">
+          <h2 className="text-sm font-extrabold tracking-wider text-[#F8FAFC] sm:text-base">
+            HISTORY
+          </h2>
+          <span className="rounded-md border border-[#334155] bg-[#0F172A] px-2 py-0.5 font-mono text-[11px] font-medium text-[#94A3B8] tabular-nums">
+            {rows.length} pts
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          {MODE_BUTTONS.map((b) => {
+            const active = mode === b.id;
+            return (
+              <button
+                key={b.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => onModeChange(b.id)}
+                className={cn(
+                  'h-8 rounded-lg px-3.5 text-xs font-extrabold tracking-wide transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8] sm:h-9 sm:px-4 sm:text-sm',
+                  active
+                    ? `${b.activeClass} shadow-sm`
+                    : 'bg-[#334155] text-[#CBD5E1] hover:bg-[#475569] hover:text-white',
+                )}
+              >
+                {b.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Inner Plot Container (#0B1120 matches ESP32 chart_hist) */}
+      <div className="relative h-[260px] w-full rounded-xl border border-[#334155] bg-[#0B1120] p-2 sm:h-[310px] sm:p-3 lg:h-[340px]">
+        {loading && rows.length === 0 ? (
+          <div className="flex h-full items-center justify-center">
+            <div className="h-6 w-40 animate-pulse rounded bg-[#1E293B]" />
+          </div>
+        ) : data.length === 0 ? (
+          <div className="flex h-full flex-col items-center justify-center gap-1 text-center">
+            <p className="text-sm font-semibold text-[#64748B]">
+              ไม่พบข้อมูลในช่วงเวลา {range.toUpperCase()}
+            </p>
+            <p className="text-xs text-[#475569]">
+              ลองเลือกช่วงเวลา 24H หรือ 7D
+            </p>
+          </div>
+        ) : (
+          <ResponsiveContainer width="100%" height="100%">
+            <LineChart data={data} margin={{ top: 14, right: showH ? 12 : 28, left: showT ? -6 : 12, bottom: 10 }}>
+              <CartesianGrid stroke="#263449" strokeDasharray="3 3" vertical={true} horizontal={true} />
+              <XAxis
+                dataKey="label"
+                stroke="#475569"
+                tick={{ fill: '#CBD5E1', fontSize: 11, fontFamily: 'JetBrains Mono, monospace', dy: 6 }}
+                minTickGap={42}
+                tickLine={false}
+              />
+              {showT && (
+                <YAxis
+                  yAxisId="temp"
+                  domain={tDomain}
+                  tickCount={4}
+                  stroke="#F59E0B"
+                  tick={{ fill: '#F59E0B', fontSize: 11, fontFamily: 'JetBrains Mono, monospace' }}
+                  tickFormatter={(v: number) => `${v.toFixed(1)}`}
+                  width={46}
+                  tickLine={false}
+                />
+              )}
+              {showH && (
+                <YAxis
+                  yAxisId="hum"
+                  orientation="right"
+                  domain={hDomain}
+                  tickCount={4}
+                  stroke="#38BDF8"
+                  tick={{ fill: '#38BDF8', fontSize: 11, fontFamily: 'JetBrains Mono, monospace' }}
+                  tickFormatter={(v: number) => `${Math.round(v)}%`}
+                  width={42}
+                  tickLine={false}
+                />
+              )}
+              <Tooltip content={<CustomTooltip />} />
+
+              {/* Target reference lines (#64748B matches ser_hist_t_ref / ser_hist_h_ref) */}
+              {mode === 'temp' && (
+                <ReferenceLine
+                  yAxisId="temp"
+                  y={tSet}
+                  stroke="#64748B"
+                  strokeDasharray="6 4"
+                  strokeWidth={1.5}
+                  label={{ value: `SET ${tSet.toFixed(1)}°C`, position: 'top', fill: '#94A3B8', fontSize: 11 }}
+                />
+              )}
+              {mode === 'hum' && (
+                <ReferenceLine
+                  yAxisId="hum"
+                  y={hSet}
+                  stroke="#64748B"
+                  strokeDasharray="6 4"
+                  strokeWidth={1.5}
+                  label={{ value: `SET ${Math.round(hSet)}%`, position: 'top', fill: '#94A3B8', fontSize: 11 }}
+                />
+              )}
+
+              {showT && (
+                <Line
+                  yAxisId="temp"
+                  type="monotone"
+                  dataKey="temp"
+                  stroke="#F59E0B"
+                  strokeWidth={2.2}
+                  dot={false}
+                  activeDot={{ r: 4.5, fill: '#F59E0B', stroke: '#FFFFFF', strokeWidth: 1.5 }}
+                  isAnimationActive={false}
+                  connectNulls={false}
+                />
+              )}
+              {showH && (
+                <Line
+                  yAxisId="hum"
+                  type="monotone"
+                  dataKey="hum"
+                  stroke="#06B6D4"
+                  strokeWidth={2.2}
+                  dot={false}
+                  activeDot={{ r: 4.5, fill: '#06B6D4', stroke: '#FFFFFF', strokeWidth: 1.5 }}
+                  isAnimationActive={false}
+                  connectNulls={false}
+                />
+              )}
+            </LineChart>
+          </ResponsiveContainer>
+        )}
+      </div>
+
+      {/* Stats Strip (matches pnl_stat on ESP32) */}
+      <div className="flex flex-wrap items-center justify-center gap-x-3.5 gap-y-1 rounded-xl border border-[#334155] bg-[#0F172A]/80 px-3 py-2 font-mono text-xs text-[#F8FAFC] tabular-nums sm:gap-x-4 sm:text-[13px]">
+        {mode === 'temp' && (
+          <>
+            <span>NOW <strong className="text-[#F59E0B]">{curTemp.toFixed(1)}°C</strong></span>
+            <span className="hidden text-[#475569] sm:inline">|</span>
+            <span>SET <strong>{tSet.toFixed(1)}°C</strong></span>
+            <span className="hidden text-[#475569] sm:inline">|</span>
+            <span>MIN <strong>{stats.tMin.toFixed(1)}°C</strong></span>
+            <span className="hidden text-[#475569] sm:inline">|</span>
+            <span>AVG <strong>{stats.tAvg.toFixed(1)}°C</strong></span>
+            <span className="hidden text-[#475569] sm:inline">|</span>
+            <span>MAX <strong>{stats.tMax.toFixed(1)}°C</strong></span>
+          </>
+        )}
+        {mode === 'hum' && (
+          <>
+            <span>NOW <strong className="text-[#38BDF8]">{curHum.toFixed(1)}%</strong></span>
+            <span className="hidden text-[#475569] sm:inline">|</span>
+            <span>SET <strong>{Math.round(hSet)}%</strong></span>
+            <span className="hidden text-[#475569] sm:inline">|</span>
+            <span>MIN <strong>{stats.hMin.toFixed(1)}%</strong></span>
+            <span className="hidden text-[#475569] sm:inline">|</span>
+            <span>AVG <strong>{stats.hAvg.toFixed(1)}%</strong></span>
+            <span className="hidden text-[#475569] sm:inline">|</span>
+            <span>MAX <strong>{stats.hMax.toFixed(1)}%</strong></span>
+          </>
+        )}
+        {mode === 'both' && (
+          <>
+            <span>
+              T <strong className="text-[#F59E0B]">{curTemp.toFixed(1)}°C</strong>{' '}
+              <span className="text-[#94A3B8]">({stats.tMin.toFixed(1)}–{stats.tMax.toFixed(1)})</span>
+            </span>
+            <span className="hidden text-[#475569] sm:inline">|</span>
+            <span>
+              H <strong className="text-[#38BDF8]">{Math.round(curHum)}%</strong>{' '}
+              <span className="text-[#94A3B8]">({Math.round(stats.hMin)}–{Math.round(stats.hMax)}%)</span>
+            </span>
+            <span className="hidden text-[#475569] sm:inline">|</span>
+            <span className="text-[#34D399]">{stats.validCount} pts</span>
+          </>
+        )}
+      </div>
+
+      {/* Bottom Time Range Selector (matches 4 equal buttons: 1H, 6H, 24H, 7D) */}
+      <div className="grid grid-cols-4 gap-2 sm:gap-3">
+        {RANGE_BUTTONS.map((r) => {
+          const active = range === r.id;
+          return (
+            <button
+              key={r.id}
+              type="button"
+              aria-pressed={active}
+              onClick={() => onRangeChange(r.id)}
+              className={cn(
+                'h-9 rounded-xl text-xs font-extrabold tracking-wide transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8] sm:h-10 sm:text-sm',
+                active
+                  ? 'bg-[#0284C7] text-white shadow-sm shadow-[#0284C7]/40'
+                  : 'bg-[#334155] text-[#CBD5E1] hover:bg-[#475569] hover:text-white',
+              )}
+            >
+              {r.label}
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+}

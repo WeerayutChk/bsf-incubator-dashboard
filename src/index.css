@@ -1,0 +1,96 @@
+@import "tailwindcss";
+
+@theme {
+  --color-esp-bg: #0f172a;
+  --color-esp-card: #1e293b;
+  --color-esp-card-hover: #243247;
+  --color-esp-border: #334155;
+  --color-esp-plot: #0b1120;
+  --color-esp-console: #020617;
+  --color-esp-grid: #263449;
+  --color-esp-text: #f8fafc;
+  --color-esp-muted: #94a3b8;
+  --color-esp-sub: #cbd5e1;
+
+  --font-sans: "Inter", "Noto Sans Thai", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: #0f172a;
+    color: #f8fafc;
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+/* Matches LVGL start_pulse_anim(obj, 750ms / 850ms) opacity 175/255 (~0.68) -> 1.0 */
+@keyframes esp-pulse-peltier {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.72;
+  }
+}
+
+@keyframes esp-pulse-humid {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.72;
+  }
+}
+
+@keyframes esp-live-dot {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.35);
+    opacity: 0.55;
+  }
+}
+
+.animate-esp-peltier {
+  animation: esp-pulse-peltier 1.5s ease-in-out infinite;
+}
+
+.animate-esp-humid {
+  animation: esp-pulse-humid 1.7s ease-in-out infinite;
+}
+
+.animate-esp-live {
+  animation: esp-live-dot 1.8s ease-in-out infinite;
+}
+
+/* Subtle dark scrollbar matching ESP32 terminal & task manager */
+.esp-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.esp-scroll::-webkit-scrollbar-track {
+  background: #0b1120;
+  border-radius: 9999px;
+}
+
+.esp-scroll::-webkit-scrollbar-thumb {
+  background: #334155;
+  border-radius: 9999px;
+}
+
+.esp-scroll::-webkit-scrollbar-thumb:hover {
+  background: #475569;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
