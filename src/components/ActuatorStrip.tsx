@@ -1,4 +1,4 @@
-import { Droplets, Flame, Loader2, Lock, Pause, Play, Snowflake, Wifi } from 'lucide-react';
+import { Droplets, Flame, Loader2, Lock, Pause, Play, Settings, Snowflake, Wifi } from 'lucide-react';
 import { cn } from '../lib/cn';
 import { formatUptime, getWifiBars } from '../lib/theme';
 import type { PendingCommand, RemoteCommand, TelemetryPoint, TelemetryStats } from '../types/telemetry';
@@ -12,6 +12,7 @@ interface ActuatorStripProps {
   hasSessionPin: boolean;
   onSendCommand: (cmd: RemoteCommand, label: string) => void;
   onOpenDeviceInfo: () => void;
+  onOpenSettings: () => void;
   onBlockedManual: () => void;
 }
 
@@ -24,6 +25,7 @@ export function ActuatorStrip({
   hasSessionPin,
   onSendCommand,
   onOpenDeviceInfo,
+  onOpenSettings,
   onBlockedManual,
 }: ActuatorStripProps) {
   const state = latest?.st ?? 'PAUSED';
@@ -63,7 +65,7 @@ export function ActuatorStrip({
   return (
     <section
       aria-label="ปุ่มควบคุมและสถานะการทำงานของอุปกรณ์"
-      className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-5"
+      className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 xl:gap-3 xl:grid-cols-6"
     >
       {/* 1. System Mode Button (RUNNING / PAUSED) */}
       <button
@@ -72,7 +74,7 @@ export function ActuatorStrip({
         disabled={Boolean(pendingCmd)}
         title={isRunning ? 'กดเพื่อหยุดระบบชั่วคราว (PAUSED)' : 'กดเพื่อเริ่มระบบอัตโนมัติ (RUNNING)'}
         className={cn(
-          'group col-span-2 flex cursor-pointer items-center justify-between gap-3 rounded-xl border px-4 py-3.5 text-left transition-all duration-150 hover:-translate-y-0.5 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8] disabled:cursor-wait disabled:opacity-80 lg:col-span-1',
+          'group col-span-2 flex cursor-pointer items-center justify-between gap-3 rounded-xl border px-4 py-3.5 text-left transition-all duration-150 hover:-translate-y-0.5 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8] disabled:cursor-wait disabled:opacity-80 md:col-span-1 xl:px-3',
           isRunning
             ? 'border-[#10B981]/50 bg-[#10B981]/15 hover:border-[#10B981] hover:bg-[#10B981]/22'
             : 'border-[#EF4444]/50 bg-[#EF4444]/15 hover:border-[#EF4444] hover:bg-[#EF4444]/22',
@@ -114,7 +116,7 @@ export function ActuatorStrip({
             </p>
           </div>
         </div>
-        <span className="shrink-0 font-mono text-[11px] font-semibold text-[#CBD5E1] tabular-nums lg:hidden">
+        <span className="shrink-0 font-mono text-[11px] font-semibold text-[#CBD5E1] tabular-nums md:hidden">
           UP {formatUptime(latest?.up ?? 0)}
         </span>
       </button>
@@ -126,7 +128,7 @@ export function ActuatorStrip({
         disabled={Boolean(pendingCmd)}
         title={isRunning ? 'ต้องกด PAUSED ที่ SYSTEM ก่อนเพื่อทดสอบรีเลย์' : 'กดเพื่อสลับ Heater ON/OFF'}
         className={cn(
-          'group flex cursor-pointer items-center gap-3 rounded-xl border px-3.5 py-3 text-left transition-all duration-150 hover:-translate-y-0.5 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C] disabled:cursor-wait disabled:opacity-80 sm:px-4',
+          'group flex cursor-pointer items-center gap-3 rounded-xl border px-3.5 py-3 text-left transition-all duration-150 hover:-translate-y-0.5 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C] disabled:cursor-wait disabled:opacity-80 sm:px-4 xl:gap-2.5 xl:px-3',
           heatOn
             ? 'border-[#EA580C]/70 bg-[#EA580C]/15 shadow-sm shadow-[#EA580C]/10 hover:border-[#EA580C]'
             : 'border-[#334155] bg-[#1E293B] hover:border-[#EA580C]/60 hover:bg-[#243247]',
@@ -163,7 +165,7 @@ export function ActuatorStrip({
         disabled={Boolean(pendingCmd)}
         title={isRunning ? 'ต้องกด PAUSED ที่ SYSTEM ก่อนเพื่อทดสอบรีเลย์' : 'กดเพื่อสลับ Compressor ON/OFF'}
         className={cn(
-          'group flex cursor-pointer items-center gap-3 rounded-xl border px-3.5 py-3 text-left transition-all duration-150 hover:-translate-y-0.5 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0284C7] disabled:cursor-wait disabled:opacity-80 sm:px-4',
+          'group flex cursor-pointer items-center gap-3 rounded-xl border px-3.5 py-3 text-left transition-all duration-150 hover:-translate-y-0.5 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0284C7] disabled:cursor-wait disabled:opacity-80 sm:px-4 xl:gap-2.5 xl:px-3',
           coolOn
             ? 'border-[#0284C7]/70 bg-[#0284C7]/15 shadow-sm shadow-[#0284C7]/10 hover:border-[#0284C7]'
             : 'border-[#334155] bg-[#1E293B] hover:border-[#0284C7]/60 hover:bg-[#243247]',
@@ -200,7 +202,7 @@ export function ActuatorStrip({
         disabled={Boolean(pendingCmd)}
         title={isRunning ? 'ต้องกด PAUSED ที่ SYSTEM ก่อนเพื่อทดสอบรีเลย์' : 'กดเพื่อสลับเครื่องพ่นหมอก ON/OFF'}
         className={cn(
-          'group flex cursor-pointer items-center gap-3 rounded-xl border px-3.5 py-3 text-left transition-all duration-150 hover:-translate-y-0.5 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0891B2] disabled:cursor-wait disabled:opacity-80 sm:px-4',
+          'group flex cursor-pointer items-center gap-3 rounded-xl border px-3.5 py-3 text-left transition-all duration-150 hover:-translate-y-0.5 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0891B2] disabled:cursor-wait disabled:opacity-80 sm:px-4 xl:gap-2.5 xl:px-3',
           humidOn
             ? 'border-[#0891B2]/70 bg-[#0891B2]/15 shadow-sm shadow-[#0891B2]/10 hover:border-[#0891B2]'
             : 'border-[#334155] bg-[#1E293B] hover:border-[#0891B2]/60 hover:bg-[#243247]',
@@ -235,7 +237,7 @@ export function ActuatorStrip({
         type="button"
         onClick={onOpenDeviceInfo}
         title="กดเพื่อดูข้อมูลอุปกรณ์และสถานะรีโมท ESP32-S3"
-        className="group flex cursor-pointer items-center gap-3 rounded-xl border border-[#334155] bg-[#1E293B] px-3.5 py-3 text-left transition-all duration-150 hover:-translate-y-0.5 hover:border-[#38BDF8]/60 hover:bg-[#243247] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8] sm:px-4"
+        className="group flex cursor-pointer items-center gap-3 rounded-xl border border-[#334155] bg-[#1E293B] px-3.5 py-3 text-left transition-all duration-150 hover:-translate-y-0.5 hover:border-[#38BDF8]/60 hover:bg-[#243247] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8] sm:px-4 xl:gap-2.5 xl:px-3"
       >
         <div
           style={{ color: wifi.color === '#334155' ? '#64748B' : wifi.color }}
@@ -251,11 +253,37 @@ export function ActuatorStrip({
             <span className="truncate font-mono text-sm font-extrabold text-[#F8FAFC] tabular-nums sm:text-base">
               {latest && latest.rssi !== 0 ? `${latest.rssi}dBm` : '--'}
             </span>
-            <span className="hidden font-mono text-[11px] text-[#94A3B8] tabular-nums xl:inline">
+            <span className="hidden font-mono text-[11px] text-[#94A3B8] tabular-nums 2xl:inline">
               {formatUptime(latest?.up ?? 0)}
             </span>
           </div>
         </div>
+      </button>
+
+      {/* 6. Device Settings Center Button */}
+      <button
+        type="button"
+        onClick={onOpenSettings}
+        title="เปิดศูนย์การตั้งค่าอุปกรณ์ (ช่วงอุณหภูมิ · ฮีตเตอร์ · พ่นหมอก)"
+        aria-label="ศูนย์การตั้งค่าอุปกรณ์"
+        className="group col-span-2 flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-[#334155] bg-[#1E293B] px-3.5 py-3 text-left transition-all duration-150 hover:-translate-y-0.5 hover:border-[#38BDF8]/60 hover:bg-[#243247] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8] sm:px-4 md:col-span-1 xl:gap-2.5 xl:px-3"
+      >
+        <div className="flex min-w-0 items-center gap-3 xl:gap-2.5">
+          <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#0F172A] text-[#38BDF8] transition-colors group-hover:bg-[#38BDF8]/15 group-hover:text-[#7DD3FC]">
+            <Settings className="size-5 transition-transform duration-300 group-hover:rotate-45" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#94A3B8]">
+              SETTINGS
+            </p>
+            <p className="truncate text-sm font-extrabold text-[#F8FAFC] sm:text-base">
+              ตั้งค่าอุปกรณ์
+            </p>
+          </div>
+        </div>
+        <span className="shrink-0 text-[11px] font-medium text-[#94A3B8] md:hidden">
+          อุณหภูมิ · ฮีตเตอร์ · หมอก
+        </span>
       </button>
     </section>
   );

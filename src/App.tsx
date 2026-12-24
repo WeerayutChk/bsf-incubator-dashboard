@@ -465,7 +465,6 @@ export default function App() {
         isFetching={isFetching}
         lastUpdatedText={latest?.ts ? formatRelativeTime(latest.ts, nowTick) : 'กำลังโหลด...'}
         onRefresh={() => void loadData(range, config, true)}
-        onOpenSettings={() => setSettingsOpen(true)}
       />
 
       <main className="mx-auto flex w-full max-w-7xl flex-col gap-3 px-1.5 py-3 sm:gap-5 sm:px-5 sm:py-5 lg:px-6 lg:py-6">
@@ -588,7 +587,7 @@ export default function App() {
           />
         </section>
 
-        {/* Interactive System Mode + Actuator Relays + Device Info */}
+        {/* Interactive System Mode + Actuator Relays + Device Info + Settings */}
         <ActuatorStrip
           latest={latest}
           stats={stats}
@@ -598,6 +597,7 @@ export default function App() {
           hasSessionPin={Boolean(sessionPin)}
           onSendCommand={handleRequestCommand}
           onOpenDeviceInfo={() => setDeviceInfoOpen(true)}
+          onOpenSettings={() => setSettingsOpen(true)}
           onBlockedManual={() =>
             showToast('warning', 'ต้องกด PAUSED ที่ปุ่ม SYSTEM ก่อน จึงจะทดสอบเปิด/ปิดรีเลย์แบบ Manual ได้')
           }

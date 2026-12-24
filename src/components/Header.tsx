@@ -1,4 +1,4 @@
-import { RefreshCw, Settings } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import { WifiBars } from './WifiBars';
 import { cn } from '../lib/cn';
 import type { ConnectionMode } from '../types/telemetry';
@@ -13,7 +13,6 @@ interface HeaderProps {
   isFetching: boolean;
   lastUpdatedText: string;
   onRefresh: () => void;
-  onOpenSettings: () => void;
 }
 
 export function Header({
@@ -26,7 +25,6 @@ export function Header({
   isFetching,
   lastUpdatedText,
   onRefresh,
-  onOpenSettings,
 }: HeaderProps) {
   return (
     <header className="sticky top-0 z-30 w-full border-b border-[#334155] bg-[#1E293B]/95 backdrop-blur-md">
@@ -69,7 +67,7 @@ export function Header({
           </div>
         </div>
 
-        {/* Right: Status badges + Wi-Fi 4-bar + Refresh + Settings */}
+        {/* Right: Status badges + Wi-Fi 4-bar + Refresh */}
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
           {/* LIVE / DEMO / OFFLINE Pill */}
           <span
@@ -132,18 +130,6 @@ export function Header({
             className="inline-flex size-9 items-center justify-center rounded-lg border border-[#334155] bg-[#0F172A]/80 text-[#CBD5E1] transition-all duration-200 hover:border-[#38BDF8] hover:text-white active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8] disabled:opacity-60 sm:size-10"
           >
             <RefreshCw className={cn('size-4', isFetching && 'animate-spin text-[#38BDF8]')} />
-          </button>
-
-          {/* Settings / Data Source Button */}
-          <button
-            type="button"
-            onClick={onOpenSettings}
-            title="ศูนย์การตั้งค่าอุปกรณ์"
-            aria-label="ศูนย์การตั้งค่าอุปกรณ์"
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#334155] bg-[#334155] px-2.5 text-xs font-bold text-[#F8FAFC] transition-all duration-200 hover:bg-[#475569] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8] sm:h-10 sm:px-3.5 sm:text-sm"
-          >
-            <Settings className="size-4" />
-            <span className="hidden md:inline">ตั้งค่า</span>
           </button>
         </div>
       </div>
