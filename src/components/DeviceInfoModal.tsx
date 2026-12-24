@@ -156,7 +156,11 @@ export function DeviceInfoModal({
               <strong className="font-mono">
                 {pendingCmd.type === 'set_run'
                   ? pendingCmd.value ? 'SYSTEM RUNNING' : 'SYSTEM PAUSED'
-                  : `MANUAL ${pendingCmd.target?.toUpperCase()} ${pendingCmd.value ? 'ON' : 'OFF'}`}
+                  : pendingCmd.type === 'set_cfg'
+                    ? 'อัปเดตตั้งค่าอุณหภูมิ/ความชื้น'
+                    : pendingCmd.type === 'set_wifi'
+                      ? `เปลี่ยน Wi-Fi → ${pendingCmd.ssid ?? ''}`
+                      : `MANUAL ${pendingCmd.target?.toUpperCase()} ${pendingCmd.value ? 'ON' : 'OFF'}`}
               </strong>
             </div>
           )}

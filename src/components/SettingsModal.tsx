@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { RotateCcw, Save, Settings, Thermometer, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, Eye, EyeOff, RotateCcw, Save, Settings, Thermometer, Wifi, X } from 'lucide-react';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import { DEFAULT_DEVICE_CONFIG, type DeviceTuningConfig } from '../types/telemetry';
 
@@ -11,6 +11,7 @@ interface SettingsModalProps {
   saving: boolean;
   onClose: () => void;
   onSaveDeviceCfg: (cfg: DeviceTuningConfig) => void;
+  onChangeWifi: (ssid: string, pass: string) => void;
 }
 
 interface NumFieldProps {
@@ -118,9 +119,15 @@ export function SettingsModal({
   saving,
   onClose,
   onSaveDeviceCfg,
+  onChangeWifi,
 }: SettingsModalProps) {
   const [draft, setDraft] = useState<DeviceTuningConfig>(deviceCfg ?? DEFAULT_DEVICE_CONFIG);
   const [isDirty, setIsDirty] = useState(false);
+  const [wifiOpen, setWifiOpen] = useState(false);
+  const [wifiSsid, setWifiSsid] = useState('');
+  const [wifiPass, setWifiPass] = useState('');
+  const [showWifiPass, setShowWifiPass] = useState(false);
+  const [wifiErr, setWifiErr] = useState<string | null>(null);
   const wasOpenRef = useRef(false);
   const dialogRef = useRef<HTMLDivElement>(null);
 
@@ -130,6 +137,10 @@ export function SettingsModal({
     if (open && !wasOpenRef.current) {
       setDraft(deviceCfg ?? DEFAULT_DEVICE_CONFIG);
       setIsDirty(false);
+      setWifiSsid('');
+      setWifiPass('');
+      setShowWifiPass(false);
+      setWifiErr(null);
       wasOpenRef.current = true;
       dialogRef.current?.focus();
     } else if (!open && wasOpenRef.current) {
@@ -166,6 +177,24 @@ export function SettingsModal({
     });
   };
 
+  const handleWifiSubmit = () => {
+    const ssid = wifiSsid.trim();
+    if (!ssid) {
+      setWifiErr('กรุณากรอกชื่อเครือข่าย Wi-Fi (SSID)');
+      return;
+    }
+    if (ssid.length > 32) {
+      setWifiErr('ชื่อ Wi-Fi (SSID) ต้องไม่เกิน 32 ตัวอักษร');
+      return;
+    }
+    if (wifiPass.length > 63) {
+      setWifiErr('รหัสผ่าน Wi-Fi ต้องไม่เกิน 63 ตัวอักษร');
+      return;
+    }
+    setWifiErr(null);
+    onChangeWifi(ssid, wifiPass);
+  };
+
   const synced = Boolean(deviceCfg);
 
   return (
@@ -199,7 +228,7 @@ export function SettingsModal({
             <p className="mt-0.5 text-[11px] text-[#94A3B8]">
               {wsConnected && deviceOnline
                 ? synced
-                  ? 'ซิงก์ค่าปัจจุบันจาก ESP32-S3 แล้ว — บันทึกแล้วมีผลทันที'
+                  ? 'ซิงก์ค่าปัจจุบันจากอุปกรณ์แล้ว — บันทึกแล้วมีผลทันที'
                   : 'ออนไลน์ผ่าน WebSocket — กำลังรอซิงก์ค่าจากอุปกรณ์'
                 : 'ออฟไลน์ชั่วคราว — แสดงค่าล่าสุด/ค่าเริ่มต้น'}
             </p>
@@ -219,9 +248,9 @@ export function SettingsModal({
           id="device-settings-form"
           data-modal-scroll
           onSubmit={handleSubmit}
-          className="esp-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y p-3.5 sm:p-5"
+          className="esp-scroll min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain touch-pan-y p-3.5 sm:p-5"
         >
-          <div className="mb-3 flex items-center gap-2 rounded-xl border border-[#10B981]/30 bg-[#10B981]/10 px-3 py-2 text-xs text-[#A7F3D0]">
+          <div className="flex items-center gap-2 rounded-xl border border-[#10B981]/30 bg-[#10B981]/10 px-3 py-2 text-xs text-[#A7F3D0]">
             <Thermometer className="size-4 shrink-0 text-[#34D399]" />
             <span>กำหนดค่าเป้าหมายและกรอบยอมรับได้ (±Hys) ของอุณหภูมิและความชื้น</span>
           </div>
@@ -267,6 +296,98 @@ export function SettingsModal({
               step={1}
               onChange={(v) => update('h_hys', v)}
             />
+          </div>
+
+          {/* Collapsible Remote Wi-Fi Change Section */}
+          <div className="overflow-hidden rounded-xl border border-[#334155] bg-[#1E293B]/50">
+            <button
+              type="button"
+              onClick={() => setWifiOpen((v) => !v)}
+              aria-expanded={wifiOpen}
+              className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-xs font-bold text-[#F8FAFC] transition-colors hover:bg-[#334155]/40"
+            >
+              <span className="inline-flex items-center gap-2">
+                <Wifi className="size-4 text-[#38BDF8]" />
+                เปลี่ยนเครือข่าย Wi-Fi ของอุปกรณ์
+              </span>
+              {wifiOpen ? (
+                <ChevronUp className="size-4 text-[#94A3B8]" />
+              ) : (
+                <ChevronDown className="size-4 text-[#94A3B8]" />
+              )}
+            </button>
+
+            {wifiOpen && (
+              <div className="space-y-3 border-t border-[#334155] p-3.5">
+                <p className="text-[11px] leading-relaxed text-[#FDE68A]">
+                  ต้องยืนยันรหัส PIN ก่อนเปลี่ยน — หากเชื่อมต่อ Wi-Fi ใหม่ไม่สำเร็จ บอร์ดจะสลับกลับไปใช้เครือข่ายเดิมให้อัตโนมัติ (รองรับเฟิร์มแวร์ v1.0.29+)
+                </p>
+
+                <div>
+                  <label htmlFor="remote-wifi-ssid" className="mb-1 block text-xs font-bold text-[#CBD5E1]">
+                    ชื่อ Wi-Fi (SSID)
+                  </label>
+                  <input
+                    id="remote-wifi-ssid"
+                    type="text"
+                    maxLength={32}
+                    autoComplete="off"
+                    value={wifiSsid}
+                    onChange={(e) => {
+                      setWifiSsid(e.target.value);
+                      if (wifiErr) setWifiErr(null);
+                    }}
+                    placeholder="กรอกชื่อ Wi-Fi 2.4GHz"
+                    className="w-full rounded-lg border border-[#334155] bg-[#020617] px-3 py-2 text-sm font-medium text-[#F8FAFC] placeholder:text-[#475569] focus:border-[#38BDF8] focus:outline-none focus:ring-1 focus:ring-[#38BDF8]"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="remote-wifi-pass" className="mb-1 block text-xs font-bold text-[#CBD5E1]">
+                    รหัสผ่าน Wi-Fi
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="remote-wifi-pass"
+                      type={showWifiPass ? 'text' : 'password'}
+                      maxLength={63}
+                      autoComplete="new-password"
+                      value={wifiPass}
+                      onChange={(e) => {
+                        setWifiPass(e.target.value);
+                        if (wifiErr) setWifiErr(null);
+                      }}
+                      placeholder="เว้นว่างไว้ถ้าเป็น Wi-Fi ไม่มีรหัส"
+                      className="w-full rounded-lg border border-[#334155] bg-[#020617] py-2 pr-10 pl-3 text-sm font-medium text-[#F8FAFC] placeholder:text-[#475569] focus:border-[#38BDF8] focus:outline-none focus:ring-1 focus:ring-[#38BDF8]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowWifiPass((v) => !v)}
+                      aria-label={showWifiPass ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน'}
+                      className="absolute inset-y-0 right-0 flex w-9 items-center justify-center text-[#94A3B8] hover:text-white"
+                    >
+                      {showWifiPass ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                {wifiErr && (
+                  <p className="text-[11px] font-medium text-[#FCA5A5]">{wifiErr}</p>
+                )}
+
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={handleWifiSubmit}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0284C7] px-3.5 text-xs font-bold text-white transition-colors hover:bg-[#0369A1] disabled:opacity-60"
+                  >
+                    <Wifi className="size-3.5" />
+                    เปลี่ยน Wi-Fi
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </form>
 

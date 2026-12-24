@@ -48,10 +48,11 @@ export interface DeviceConfig {
 export interface PendingCmd {
   id: number;
   ts: number;
-  type: 'set_run' | 'manual' | 'set_cfg';
+  type: 'set_run' | 'manual' | 'set_cfg' | 'set_wifi';
   target?: 'heat' | 'cool' | 'humid';
   value?: 0 | 1;
   cfg?: DeviceConfig;
+  ssid?: string;
   age_ms?: number;
 }
 
@@ -214,6 +215,20 @@ export class IncubatorHub extends DurableObject<Env> {
     return { ...this.pendingCmd, age_ms: Math.max(0, Math.round(age)) };
   }
 
+  private async sendCmdToDevice(ws: WebSocket, pending: PendingCmd): Promise<boolean> {
+    try {
+      let outboundCmd: Record<string, unknown> = { ...pending };
+      if (pending.type === 'set_wifi') {
+        const pass = (await this.ctx.storage.get<string>('pendingWifiPass')) ?? '';
+        outboundCmd = { ...pending, pass };
+      }
+      ws.send(JSON.stringify({ type: 'cmd', cmd: outboundCmd }));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   private broadcastClients(payload: unknown): void {
     const msg = JSON.stringify(payload);
     for (const ws of this.getClientSockets()) {
@@ -269,11 +284,7 @@ export class IncubatorHub extends DurableObject<Env> {
       // Push any waiting command right away
       const pending = this.getActivePendingCmd();
       if (pending) {
-        try {
-          server.send(JSON.stringify({ type: 'cmd', cmd: pending }));
-        } catch {
-          // ignore
-        }
+        await this.sendCmdToDevice(server, pending);
       }
 
       return new Response(null, { status: 101, webSocket: client });
@@ -432,6 +443,23 @@ export class IncubatorHub extends DurableObject<Env> {
         type: 'set_cfg',
         cfg: cleanCfg,
       };
+    } else if (type === 'set_wifi') {
+      const ssid = String(cmdIn.ssid ?? '').trim();
+      const pass = String(cmdIn.pass ?? '');
+      if (ssid.length < 1 || ssid.length > 32) {
+        return jsonRes({ ok: false, code: 'INVALID_SSID', error: 'ชื่อ Wi-Fi (SSID) ต้องยาว 1–32 ตัวอักษร' }, 400);
+      }
+      if (pass.length > 63) {
+        return jsonRes({ ok: false, code: 'INVALID_PASS', error: 'รหัสผ่าน Wi-Fi ต้องไม่เกิน 63 ตัวอักษร' }, 400);
+      }
+      // Keep password strictly out of broadcast/storage pendingCmd view!
+      cleanCmd = {
+        id: nowMs,
+        ts: nowMs,
+        type: 'set_wifi',
+        ssid,
+      };
+      await this.ctx.storage.put('pendingWifiPass', pass);
     } else {
       return jsonRes({ ok: false, code: 'INVALID_CMD', error: 'Unknown command type' }, 400);
     }
@@ -440,16 +468,15 @@ export class IncubatorHub extends DurableObject<Env> {
     this.pendingCmd = { ...cleanCmd };
     this.lastRetryPushMs = nowMs;
     await this.ctx.storage.put('pendingCmd', this.pendingCmd);
+    if (cleanCmd.type !== 'set_wifi') {
+      await this.ctx.storage.delete('pendingWifiPass');
+    }
 
     let delivered = false;
     if (deviceSockets.length > 0) {
-      const outbound = JSON.stringify({ type: 'cmd', cmd: cleanCmd });
       for (const ws of deviceSockets) {
-        try {
-          ws.send(outbound);
+        if (await this.sendCmdToDevice(ws, cleanCmd)) {
           delivered = true;
-        } catch {
-          // ignore closed socket
         }
       }
     }
@@ -459,7 +486,10 @@ export class IncubatorHub extends DurableObject<Env> {
       const recentlySeen = this.lastDeviceSeenMs > 0 && nowMs - this.lastDeviceSeenMs <= 60_000;
       if (!recentlySeen) {
         this.pendingCmd = null;
-        await this.ctx.storage.delete('pendingCmd');
+        await Promise.all([
+          this.ctx.storage.delete('pendingCmd'),
+          this.ctx.storage.delete('pendingWifiPass'),
+        ]);
         return jsonRes(
           {
             ok: false,
@@ -530,11 +560,7 @@ export class IncubatorHub extends DurableObject<Env> {
       const pending = this.getActivePendingCmd();
       if (pending && nowMs - this.lastRetryPushMs >= 2000) {
         this.lastRetryPushMs = nowMs;
-        try {
-          ws.send(JSON.stringify({ type: 'cmd', cmd: pending }));
-        } catch {
-          // ignore
-        }
+        await this.sendCmdToDevice(ws, pending);
       }
       return;
     }
@@ -586,7 +612,10 @@ export class IncubatorHub extends DurableObject<Env> {
       const ackId = Number(msg.id ?? 0);
       if (this.pendingCmd && ackId >= this.pendingCmd.id) {
         this.pendingCmd = null;
-        await this.ctx.storage.delete('pendingCmd');
+        await Promise.all([
+          this.ctx.storage.delete('pendingCmd'),
+          this.ctx.storage.delete('pendingWifiPass'),
+        ]);
       }
       let state: TelemetryState | null = this.latestState;
       const writes: Promise<unknown>[] = [this.ctx.storage.put('lastDeviceSeenMs', nowMs)];

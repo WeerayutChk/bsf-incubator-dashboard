@@ -567,6 +567,14 @@ export default function App() {
     );
   };
 
+  const handleChangeWifi = (ssid: string, pass: string) => {
+    setSettingsOpen(false);
+    handleRequestCommand(
+      { type: 'set_wifi', ssid, pass },
+      `เปลี่ยน Wi-Fi → ${ssid}`,
+    );
+  };
+
   return (
     <div className="min-h-screen bg-[#0F172A] text-[#F8FAFC]">
       <Header
@@ -764,6 +772,7 @@ export default function App() {
         saving={sendingCmd || Boolean(pendingCmd)}
         onClose={() => setSettingsOpen(false)}
         onSaveDeviceCfg={handleSaveDeviceCfg}
+        onChangeWifi={handleChangeWifi}
       />
 
       <PinControlModal

@@ -85,16 +85,18 @@ export type RemoteCommand =
   | { type: 'set_run'; value: 0 | 1 }
   | { type: 'manual'; target: 'heat' | 'cool' | 'humid'; value: 0 | 1 }
   | { type: 'set_cfg'; cfg: DeviceTuningConfig }
+  | { type: 'set_wifi'; ssid: string; pass: string }
   | { type: 'verify_pin' };
 
 export interface PendingCommand {
   id: number;
   ts: number;
   age_ms?: number;
-  type: 'set_run' | 'manual' | 'set_cfg' | 'verify_pin';
+  type: 'set_run' | 'manual' | 'set_cfg' | 'set_wifi' | 'verify_pin';
   target?: 'heat' | 'cool' | 'humid';
   value?: 0 | 1;
   cfg?: DeviceTuningConfig;
+  ssid?: string;
 }
 
 export interface TelemetryResponse {
