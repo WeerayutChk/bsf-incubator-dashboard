@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   CartesianGrid,
   Line,
@@ -52,21 +52,23 @@ interface RefLabelProps {
   fg: string;
   side: 'left' | 'right' | 'insideLeft' | 'insideRight';
   border?: string;
+  compact?: boolean;
 }
 
-function AxisPillLabel({ viewBox, text, bg, fg, side, border }: RefLabelProps) {
+function AxisPillLabel({ viewBox, text, bg, fg, side, border, compact = false }: RefLabelProps) {
   const vx = viewBox?.x ?? 0;
   const vy = viewBox?.y ?? 0;
   const vw = viewBox?.width ?? 0;
-  const padX = 6;
-  const h = 20;
-  const w = Math.max(46, text.length * 6.9 + padX * 2);
+  const padX = compact ? 3 : 6;
+  const h = compact ? 15 : 20;
+  const charW = compact ? 5.2 : 6.9;
+  const w = Math.max(compact ? 32 : 46, text.length * charW + padX * 2);
 
   let x = vx;
-  if (side === 'left') x = vx - w - 2;
-  else if (side === 'right') x = vx + vw + 2;
-  else if (side === 'insideLeft') x = vx + 6;
-  else if (side === 'insideRight') x = vx + vw - w - 6;
+  if (side === 'left') x = vx - w - 1;
+  else if (side === 'right') x = vx + vw + 1;
+  else if (side === 'insideLeft') x = vx + (compact ? 4 : 6);
+  else if (side === 'insideRight') x = vx + vw - w - (compact ? 4 : 6);
 
   return (
     <g>
@@ -75,7 +77,7 @@ function AxisPillLabel({ viewBox, text, bg, fg, side, border }: RefLabelProps) {
         y={vy - h / 2}
         width={w}
         height={h}
-        rx={5}
+        rx={compact ? 4 : 5}
         fill={bg}
         stroke={border ?? 'none'}
         strokeWidth={border ? 1 : 0}
@@ -86,7 +88,7 @@ function AxisPillLabel({ viewBox, text, bg, fg, side, border }: RefLabelProps) {
         textAnchor="middle"
         dominantBaseline="central"
         fill={fg}
-        fontSize={10.5}
+        fontSize={compact ? 8.5 : 10.5}
         fontWeight={700}
         fontFamily="JetBrains Mono, monospace"
       >
@@ -184,6 +186,17 @@ export function HistoryChartCard({
   const showH = mode === 'hum' || mode === 'both';
   const includeDate = range === '24h' || range === '7d';
 
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(max-width: 639px)').matches : false,
+  );
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 639px)');
+    const onChange = (e: MediaQueryListEvent) => setIsMobile(e.matches);
+    setIsMobile(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
   const data = useMemo<ChartDatum[]>(() => {
     return rows.map((r) => ({
       ts: r.ts,
@@ -233,20 +246,20 @@ export function HistoryChartCard({
     <section
       id="history-section"
       aria-label="กราฟประวัติอุณหภูมิและความชื้น"
-      className="flex flex-col gap-3 rounded-2xl border border-[#334155] bg-[#1E293B] p-3.5 shadow-lg shadow-black/25 sm:p-5"
+      className="flex flex-col gap-2 rounded-2xl border border-[#334155] bg-[#1E293B] px-1.5 py-2.5 shadow-lg shadow-black/25 sm:gap-3 sm:p-5"
     >
       {/* Header Row: Title + TEMP / HUM / BOTH buttons */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex items-center gap-2.5">
-          <h2 className="text-sm font-extrabold tracking-wider text-[#F8FAFC] sm:text-base">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-1 sm:px-0">
+        <div className="flex items-center gap-2">
+          <h2 className="text-xs font-extrabold tracking-wider text-[#F8FAFC] sm:text-base">
             HISTORY
           </h2>
-          <span className="rounded-md border border-[#334155] bg-[#0F172A] px-2 py-0.5 font-mono text-[11px] font-medium text-[#94A3B8] tabular-nums">
+          <span className="rounded-md border border-[#334155] bg-[#0F172A] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#94A3B8] tabular-nums sm:px-2 sm:text-[11px]">
             {rows.length} pts
           </span>
         </div>
 
-        <div className="flex items-center gap-1.5 sm:gap-2">
+        <div className="flex items-center gap-1 sm:gap-2">
           {MODE_BUTTONS.map((b) => {
             const active = mode === b.id;
             return (
@@ -256,7 +269,7 @@ export function HistoryChartCard({
                 aria-pressed={active}
                 onClick={() => onModeChange(b.id)}
                 className={cn(
-                  'h-8 rounded-lg px-3.5 text-xs font-extrabold tracking-wide transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8] sm:h-9 sm:px-4 sm:text-sm',
+                  'h-7 rounded-lg px-2.5 text-[11px] font-extrabold tracking-wide transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8] sm:h-9 sm:px-4 sm:text-sm',
                   active
                     ? `${b.activeClass} shadow-sm`
                     : 'bg-[#334155] text-[#CBD5E1] hover:bg-[#475569] hover:text-white',
@@ -270,7 +283,7 @@ export function HistoryChartCard({
       </div>
 
       {/* Inner Plot Container (#0B1120 matches ESP32 chart_hist) */}
-      <div className="relative h-[260px] w-full rounded-xl border border-[#334155] bg-[#0B1120] p-2 sm:h-[310px] sm:p-3 lg:h-[340px]">
+      <div className="relative h-[285px] w-full rounded-xl border border-[#334155] bg-[#0B1120] p-0.5 sm:h-[310px] sm:p-3 lg:h-[340px]">
         {loading && rows.length === 0 ? (
           <div className="flex h-full items-center justify-center">
             <div className="h-6 w-40 animate-pulse rounded bg-[#1E293B]" />
@@ -286,13 +299,26 @@ export function HistoryChartCard({
           </div>
         ) : (
           <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={data} margin={{ top: 18, right: showH ? 14 : 28, left: showT ? 8 : 12, bottom: 10 }}>
+            <LineChart
+              data={data}
+              margin={
+                isMobile
+                  ? { top: 8, right: showH ? 2 : 6, left: showT ? 2 : 4, bottom: 2 }
+                  : { top: 18, right: showH ? 14 : 28, left: showT ? 8 : 12, bottom: 10 }
+              }
+            >
               <CartesianGrid stroke="#263449" strokeDasharray="3 3" vertical={true} horizontal={true} />
               <XAxis
                 dataKey="label"
                 stroke="#475569"
-                tick={{ fill: '#CBD5E1', fontSize: 11, fontFamily: 'JetBrains Mono, monospace', dy: 6 }}
-                minTickGap={42}
+                tick={{
+                  fill: '#CBD5E1',
+                  fontSize: isMobile ? 9 : 11,
+                  fontFamily: 'JetBrains Mono, monospace',
+                  dy: isMobile ? 3 : 6,
+                }}
+                height={isMobile ? 20 : 28}
+                minTickGap={isMobile ? 34 : 42}
                 tickLine={false}
               />
               {showT && (
@@ -301,9 +327,13 @@ export function HistoryChartCard({
                   domain={tDomain}
                   tickCount={4}
                   stroke="#F59E0B"
-                  tick={{ fill: '#F59E0B', fontSize: 11, fontFamily: 'JetBrains Mono, monospace' }}
-                  tickFormatter={(v: number) => `${v.toFixed(1)}`}
-                  width={56}
+                  tick={{
+                    fill: '#F59E0B',
+                    fontSize: isMobile ? 9 : 11,
+                    fontFamily: 'JetBrains Mono, monospace',
+                  }}
+                  tickFormatter={(v: number) => `${v.toFixed(isMobile ? 0 : 1)}`}
+                  width={isMobile ? 38 : 56}
                   tickLine={false}
                 />
               )}
@@ -314,9 +344,13 @@ export function HistoryChartCard({
                   domain={hDomain}
                   tickCount={4}
                   stroke="#38BDF8"
-                  tick={{ fill: '#38BDF8', fontSize: 11, fontFamily: 'JetBrains Mono, monospace' }}
+                  tick={{
+                    fill: '#38BDF8',
+                    fontSize: isMobile ? 9 : 11,
+                    fontFamily: 'JetBrains Mono, monospace',
+                  }}
                   tickFormatter={(v: number) => `${Math.round(v)}%`}
-                  width={56}
+                  width={isMobile ? 38 : 56}
                   tickLine={false}
                 />
               )}
@@ -330,14 +364,15 @@ export function HistoryChartCard({
                   stroke="#F59E0B"
                   strokeOpacity={mode === 'both' ? 0.55 : 0.75}
                   strokeDasharray="6 4"
-                  strokeWidth={1.4}
+                  strokeWidth={1.3}
                   label={
                     <AxisPillLabel
-                      text={`SET ${tSet.toFixed(1)}°C`}
+                      text={isMobile ? `SET ${tSet.toFixed(1)}` : `SET ${tSet.toFixed(1)}°C`}
                       bg="#0F172A"
                       fg="#FCD34D"
                       border="#F59E0B66"
                       side={mode === 'temp' ? 'insideRight' : 'insideLeft'}
+                      compact={isMobile}
                     />
                   }
                 />
@@ -349,7 +384,7 @@ export function HistoryChartCard({
                   stroke="#06B6D4"
                   strokeOpacity={mode === 'both' ? 0.55 : 0.75}
                   strokeDasharray="6 4"
-                  strokeWidth={1.4}
+                  strokeWidth={1.3}
                   label={
                     <AxisPillLabel
                       text={`SET ${Math.round(hSet)}%`}
@@ -357,6 +392,7 @@ export function HistoryChartCard({
                       fg="#67E8F9"
                       border="#06B6D466"
                       side={mode === 'hum' ? 'insideLeft' : 'insideRight'}
+                      compact={isMobile}
                     />
                   }
                 />
@@ -370,13 +406,14 @@ export function HistoryChartCard({
                   stroke="#F59E0B"
                   strokeOpacity={0.5}
                   strokeDasharray="2 3"
-                  strokeWidth={1.2}
+                  strokeWidth={1.1}
                   label={
                     <AxisPillLabel
-                      text={`${curTemp.toFixed(1)}°C`}
+                      text={isMobile ? `${curTemp.toFixed(1)}°` : `${curTemp.toFixed(1)}°C`}
                       bg="#F59E0B"
                       fg="#0F172A"
                       side="left"
+                      compact={isMobile}
                     />
                   }
                 />
@@ -388,13 +425,14 @@ export function HistoryChartCard({
                   stroke="#06B6D4"
                   strokeOpacity={0.5}
                   strokeDasharray="2 3"
-                  strokeWidth={1.2}
+                  strokeWidth={1.1}
                   label={
                     <AxisPillLabel
-                      text={`${curHum.toFixed(1)}%`}
+                      text={isMobile ? `${Math.round(curHum)}%` : `${curHum.toFixed(1)}%`}
                       bg="#0891B2"
                       fg="#FFFFFF"
                       side="right"
+                      compact={isMobile}
                     />
                   }
                 />
@@ -406,7 +444,7 @@ export function HistoryChartCard({
                   type="monotone"
                   dataKey="temp"
                   stroke="#F59E0B"
-                  strokeWidth={2.2}
+                  strokeWidth={isMobile ? 1.8 : 2.2}
                   dot={(props) => (
                     <LastPointDot
                       key={`t-dot-${props.index}`}
@@ -429,7 +467,7 @@ export function HistoryChartCard({
                   type="monotone"
                   dataKey="hum"
                   stroke="#06B6D4"
-                  strokeWidth={2.2}
+                  strokeWidth={isMobile ? 1.8 : 2.2}
                   dot={(props) => (
                     <LastPointDot
                       key={`h-dot-${props.index}`}
@@ -452,7 +490,7 @@ export function HistoryChartCard({
       </div>
 
       {/* Stats Strip (matches pnl_stat on ESP32) */}
-      <div className="flex flex-wrap items-center justify-center gap-x-3.5 gap-y-1 rounded-xl border border-[#334155] bg-[#0F172A]/80 px-3 py-2 font-mono text-xs text-[#F8FAFC] tabular-nums sm:gap-x-4 sm:text-[13px]">
+      <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 rounded-xl border border-[#334155] bg-[#0F172A]/80 px-2 py-1.5 font-mono text-[10.5px] text-[#F8FAFC] tabular-nums sm:gap-x-4 sm:gap-y-1 sm:px-3 sm:py-2 sm:text-[13px]">
         {mode === 'temp' && (
           <>
             <span>NOW <strong className="text-[#F59E0B]">{curTemp.toFixed(1)}°C</strong></span>
@@ -497,7 +535,7 @@ export function HistoryChartCard({
       </div>
 
       {/* Bottom Time Range Selector (matches 4 equal buttons: 1H, 6H, 24H, 7D) */}
-      <div className="grid grid-cols-4 gap-2 sm:gap-3">
+      <div className="grid grid-cols-4 gap-1.5 sm:gap-3">
         {RANGE_BUTTONS.map((r) => {
           const active = range === r.id;
           return (
@@ -507,7 +545,7 @@ export function HistoryChartCard({
               aria-pressed={active}
               onClick={() => onRangeChange(r.id)}
               className={cn(
-                'h-9 rounded-xl text-xs font-extrabold tracking-wide transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8] sm:h-10 sm:text-sm',
+                'h-8 rounded-lg text-[11px] font-extrabold tracking-wide transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8] sm:h-10 sm:rounded-xl sm:text-sm',
                 active
                   ? 'bg-[#0284C7] text-white shadow-sm shadow-[#0284C7]/40'
                   : 'bg-[#334155] text-[#CBD5E1] hover:bg-[#475569] hover:text-white',

@@ -458,7 +458,7 @@ export default function App() {
         onOpenSettings={openConnectionSettings}
       />
 
-      <main className="mx-auto flex w-full max-w-7xl flex-col gap-4 px-3 py-4 sm:gap-5 sm:px-5 sm:py-5 lg:px-6 lg:py-6">
+      <main className="mx-auto flex w-full max-w-7xl flex-col gap-3 px-1.5 py-3 sm:gap-5 sm:px-5 sm:py-5 lg:px-6 lg:py-6">
         {/* Action Toast Feedback */}
         {toast && (
           <div
