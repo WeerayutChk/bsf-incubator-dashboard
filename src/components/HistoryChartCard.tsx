@@ -53,43 +53,81 @@ interface RefLabelProps {
   side: 'left' | 'right' | 'insideLeft' | 'insideRight';
   border?: string;
   compact?: boolean;
+  dy?: number;
+  isLiveTag?: boolean;
 }
 
-function AxisPillLabel({ viewBox, text, bg, fg, side, border, compact = false }: RefLabelProps) {
+function AxisPillLabel({
+  viewBox,
+  text,
+  bg,
+  fg,
+  side,
+  border,
+  compact = false,
+  dy = 0,
+  isLiveTag = false,
+}: RefLabelProps) {
   const vx = viewBox?.x ?? 0;
   const vy = viewBox?.y ?? 0;
   const vw = viewBox?.width ?? 0;
-  const padX = compact ? 3 : 6;
-  const h = compact ? 15 : 20;
-  const charW = compact ? 5.2 : 6.9;
-  const w = Math.max(compact ? 32 : 46, text.length * charW + padX * 2);
+  const h = isLiveTag ? (compact ? 17 : 21) : compact ? 15 : 19;
+  const w = isLiveTag
+    ? compact
+      ? 42
+      : 56
+    : Math.max(compact ? 38 : 56, text.length * (compact ? 5.3 : 6.7) + (compact ? 8 : 12));
 
+  const labelY = vy + dy;
   let x = vx;
-  if (side === 'left') x = vx - w - 1;
-  else if (side === 'right') x = vx + vw + 1;
-  else if (side === 'insideLeft') x = vx + (compact ? 4 : 6);
-  else if (side === 'insideRight') x = vx + vw - w - (compact ? 4 : 6);
+  if (side === 'left') x = vx - w - 2;
+  else if (side === 'right') x = vx + vw + (isLiveTag ? 5 : 2);
+  else if (side === 'insideLeft') x = vx + (compact ? 4 : 8);
+  else if (side === 'insideRight') x = vx + vw - w - (compact ? 4 : 8);
+
+  const rx = compact ? 4 : 5;
+  const arrowX = vx + vw;
 
   return (
     <g>
+      {isLiveTag && side === 'right' && (
+        <>
+          {Math.abs(dy) > 1 && (
+            <line
+              x1={arrowX}
+              y1={vy}
+              x2={x - 3}
+              y2={labelY}
+              stroke={bg}
+              strokeWidth={1.3}
+              strokeOpacity={0.9}
+            />
+          )}
+          <polygon
+            points={`${x - 4},${labelY} ${x + 0.5},${labelY - 3.8} ${x + 0.5},${labelY + 3.8}`}
+            fill={bg}
+          />
+        </>
+      )}
       <rect
         x={x}
-        y={vy - h / 2}
+        y={labelY - h / 2}
         width={w}
         height={h}
-        rx={compact ? 4 : 5}
+        rx={rx}
         fill={bg}
-        stroke={border ?? 'none'}
-        strokeWidth={border ? 1 : 0}
+        fillOpacity={isLiveTag ? 1 : 0.92}
+        stroke={border ?? (isLiveTag ? '#0F172A' : 'none')}
+        strokeWidth={border || isLiveTag ? 1 : 0}
       />
       <text
         x={x + w / 2}
-        y={vy + 0.5}
+        y={labelY + 0.5}
         textAnchor="middle"
         dominantBaseline="central"
         fill={fg}
-        fontSize={compact ? 8.5 : 10.5}
-        fontWeight={700}
+        fontSize={isLiveTag ? (compact ? 9 : 11) : compact ? 8.5 : 10}
+        fontWeight={isLiveTag ? 800 : 700}
         fontFamily="JetBrains Mono, monospace"
       >
         {text}
@@ -245,8 +283,8 @@ export const HistoryChartCard = memo(function HistoryChartCard({
   const chartMargin = useMemo(
     () =>
       isMobile
-        ? { top: 8, right: showH ? 2 : 6, left: showT ? 2 : 4, bottom: 2 }
-        : { top: 18, right: showH ? 14 : 28, left: showT ? 8 : 12, bottom: 10 },
+        ? { top: 10, right: showH ? 2 : 48, left: showT ? 0 : 4, bottom: 2 }
+        : { top: 18, right: showH ? 8 : 66, left: showT ? 4 : 12, bottom: 10 },
     [isMobile, showH, showT],
   );
 
@@ -282,6 +320,34 @@ export const HistoryChartCard = memo(function HistoryChartCard({
 
   const curTemp = latest && isValidTemp(latest.t) ? latest.t : stats.tAvg;
   const curHum = latest && isValidHum(latest.h) ? latest.h : stats.hAvg;
+
+  // Compute gentle anti-overlap vertical offsets for right-side live badges & left-side SET pills
+  const { tempLiveDy, humLiveDy, tempSetDy, humSetDy } = useMemo(() => {
+    const plotH = isMobile ? 248 : 262;
+    const minLiveGap = isMobile ? 20 : 24;
+    const minSetGap = isMobile ? 17 : 21;
+    const tSpan = Math.max(0.01, tDomain[1] - tDomain[0]);
+    const hSpan = Math.max(0.01, hDomain[1] - hDomain[0]);
+
+    const pairOffset = (yA: number, yB: number, minGap: number): [number, number] => {
+      if (!showT || !showH) return [0, 0];
+      const diff = yB - yA;
+      const absDiff = Math.abs(diff);
+      if (absDiff >= minGap) return [0, 0];
+      const push = (minGap - absDiff) / 2;
+      return diff >= 0 ? [-push, push] : [push, -push];
+    };
+
+    const yLiveT = ((tDomain[1] - curTemp) / tSpan) * plotH;
+    const yLiveH = ((hDomain[1] - curHum) / hSpan) * plotH;
+    const [tLive, hLive] = pairOffset(yLiveT, yLiveH, minLiveGap);
+
+    const ySetT = ((tDomain[1] - tSet) / tSpan) * plotH;
+    const ySetH = ((hDomain[1] - hSet) / hSpan) * plotH;
+    const [tSetO, hSetO] = pairOffset(ySetT, ySetH, minSetGap);
+
+    return { tempLiveDy: tLive, humLiveDy: hLive, tempSetDy: tSetO, humSetDy: hSetO };
+  }, [isMobile, showT, showH, tDomain, hDomain, curTemp, curHum, tSet, hSet]);
 
   return (
     <section
@@ -367,7 +433,7 @@ export const HistoryChartCard = memo(function HistoryChartCard({
                     fontFamily: 'JetBrains Mono, monospace',
                   }}
                   tickFormatter={(v: number) => `${v.toFixed(isMobile ? 0 : 1)}`}
-                  width={isMobile ? 38 : 56}
+                  width={isMobile ? 30 : 42}
                   tickLine={false}
                 />
               )}
@@ -384,7 +450,7 @@ export const HistoryChartCard = memo(function HistoryChartCard({
                     fontFamily: 'JetBrains Mono, monospace',
                   }}
                   tickFormatter={(v: number) => `${Math.round(v)}%`}
-                  width={isMobile ? 38 : 56}
+                  width={isMobile ? 48 : 64}
                   tickLine={false}
                 />
               )}
@@ -468,12 +534,13 @@ export const HistoryChartCard = memo(function HistoryChartCard({
                   isFront={true}
                   label={
                     <AxisPillLabel
-                      text={isMobile ? `SET ${tSet.toFixed(1)}` : `SET ${tSet.toFixed(1)}°C`}
+                      text={isMobile ? `SET ${tSet.toFixed(1)}°` : `SET ${tSet.toFixed(1)}°C`}
                       bg="#0F172A"
                       fg="#FCD34D"
-                      border="#F59E0B66"
-                      side={mode === 'temp' ? 'insideRight' : 'insideLeft'}
+                      border="#F59E0B80"
+                      side="insideLeft"
                       compact={isMobile}
+                      dy={tempSetDy}
                     />
                   }
                 />
@@ -489,9 +556,10 @@ export const HistoryChartCard = memo(function HistoryChartCard({
                       text={`SET ${Math.round(hSet)}%`}
                       bg="#0F172A"
                       fg="#67E8F9"
-                      border="#06B6D466"
-                      side={mode === 'hum' ? 'insideLeft' : 'insideRight'}
+                      border="#06B6D480"
+                      side="insideLeft"
                       compact={isMobile}
+                      dy={humSetDy}
                     />
                   }
                 />
@@ -507,8 +575,10 @@ export const HistoryChartCard = memo(function HistoryChartCard({
                       text={isMobile ? `${curTemp.toFixed(1)}°` : `${curTemp.toFixed(1)}°C`}
                       bg="#F59E0B"
                       fg="#0F172A"
-                      side="left"
+                      side="right"
                       compact={isMobile}
+                      dy={tempLiveDy}
+                      isLiveTag={true}
                     />
                   }
                 />
@@ -526,6 +596,8 @@ export const HistoryChartCard = memo(function HistoryChartCard({
                       fg="#FFFFFF"
                       side="right"
                       compact={isMobile}
+                      dy={humLiveDy}
+                      isLiveTag={true}
                     />
                   }
                 />
