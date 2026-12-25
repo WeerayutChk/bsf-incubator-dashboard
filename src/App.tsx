@@ -264,7 +264,8 @@ export default function App() {
           lastRow.st !== point.st ||
           lastRow.heat !== point.heat ||
           lastRow.cool !== point.cool ||
-          lastRow.humid !== point.humid;
+          lastRow.humid !== point.humid ||
+          Boolean(lastRow.exh) !== Boolean(point.exh);
         const shouldAppend = !sameSecond && (forceAppend || stateChanged || now - lastLiveAppendRef.current >= 5000);
 
         const anchorMs = Number.isFinite(pointMs) ? Math.max(pointMs, Number.isFinite(lastMs) ? lastMs : 0) : now;
@@ -574,6 +575,7 @@ export default function App() {
     ? { label: 'CONNECTING', labelTh: 'กำลังเชื่อมต่อ Google Sheet', bg: '#334155', pulse: false, spinner: true, textColor: '#E2E8F0' }
     : getThermalBadgeMeta(latest?.st ?? 'PAUSED');
   const humidOn = Boolean(latest?.humid);
+  const exhaustOn = Boolean(latest?.exh);
 
   const tDelta = lastValidTemp !== null ? lastValidTemp - tSet : null;
   const hDelta = lastValidHum !== null ? lastValidHum - hSet : null;
@@ -726,10 +728,10 @@ export default function App() {
             strokeColor={hColors.stroke}
             valueColor={hColors.text}
             hoverBorderColor="#06B6D4"
-            badgeLabel={humidOn ? 'HUMID: ON' : 'HUMID: OFF'}
-            badgeSubLabel={humidOn ? 'กำลังพ่นหมอก' : 'ปิดเครื่องพ่น'}
-            badgeBg={humidOn ? '#0891B2' : '#475569'}
-            badgePulse={humidOn}
+            badgeLabel={exhaustOn ? 'EXHAUST: ON' : humidOn ? 'HUMID: ON' : 'HUMID: OFF'}
+            badgeSubLabel={exhaustOn ? 'กำลังดูดอากาศลดความชื้น' : humidOn ? 'กำลังพ่นหมอก' : 'ปิดพ่น/ดูด'}
+            badgeBg={exhaustOn ? '#7C3AED' : humidOn ? '#0891B2' : '#475569'}
+            badgePulse={exhaustOn || humidOn}
             targetDisplay={`Set: ${Math.round(hSet)} % (±${Math.round(effectiveHumHys)})`}
             deltaDisplay={
               hDelta !== null

@@ -25,6 +25,7 @@ export interface TelemetryPoint {
   heat: boolean; // Heat_On (0/1)
   cool: boolean; // Cool_On (0/1)
   humid: boolean; // Humid_On (0/1)
+  exh?: boolean; // Exhaust / Dehumidifying Fan (IO6 Active-HIGH, 0/1)
   rssi: number; // RSSI_dBm
 }
 
@@ -39,6 +40,7 @@ export interface TelemetryStats {
   heatPct: number;
   coolPct: number;
   humidPct: number;
+  exhPct: number;
 }
 
 export interface DeviceTuningConfig {
@@ -89,7 +91,7 @@ export interface WifiScanNetwork {
 
 export type RemoteCommand =
   | { type: 'set_run'; value: 0 | 1 }
-  | { type: 'manual'; target: 'heat' | 'cool' | 'humid'; value: 0 | 1 }
+  | { type: 'manual'; target: 'heat' | 'cool' | 'humid' | 'exhaust'; value: 0 | 1 }
   | { type: 'set_cfg'; cfg: DeviceTuningConfig }
   | { type: 'set_wifi'; ssid: string; pass: string }
   | { type: 'scan_wifi' }
@@ -100,7 +102,7 @@ export interface PendingCommand {
   ts: number;
   age_ms?: number;
   type: 'set_run' | 'manual' | 'set_cfg' | 'set_wifi' | 'scan_wifi' | 'verify_pin';
-  target?: 'heat' | 'cool' | 'humid';
+  target?: 'heat' | 'cool' | 'humid' | 'exhaust';
   value?: 0 | 1;
   cfg?: DeviceTuningConfig;
   ssid?: string;

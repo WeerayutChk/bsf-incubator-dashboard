@@ -1,4 +1,4 @@
-import { Droplets, Flame, Loader2, Lock, Pause, Play, Settings, Snowflake, Wifi } from 'lucide-react';
+import { Droplets, Fan, Flame, Loader2, Lock, Pause, Play, Settings, Snowflake, Wifi } from 'lucide-react';
 import { cn } from '../lib/cn';
 import { formatUptime, getWifiBars } from '../lib/theme';
 import type { PendingCommand, RemoteCommand, TelemetryPoint, TelemetryStats } from '../types/telemetry';
@@ -33,6 +33,7 @@ export function ActuatorStrip({
   const heatOn = Boolean(latest?.heat);
   const coolOn = Boolean(latest?.cool);
   const humidOn = Boolean(latest?.humid);
+  const exhaustOn = Boolean(latest?.exh);
   const rssi = latest?.rssi ?? 0;
   const wifi = getWifiBars(rssi, isDemo || deviceOnline);
 
@@ -40,6 +41,7 @@ export function ActuatorStrip({
   const isPendingHeat = pendingCmd?.type === 'manual' && pendingCmd.target === 'heat';
   const isPendingCool = pendingCmd?.type === 'manual' && pendingCmd.target === 'cool';
   const isPendingHumid = pendingCmd?.type === 'manual' && pendingCmd.target === 'humid';
+  const isPendingExhaust = pendingCmd?.type === 'manual' && pendingCmd.target === 'exhaust';
 
   const handleSystemClick = () => {
     const nextRun = !isRunning;
@@ -49,13 +51,13 @@ export function ActuatorStrip({
     );
   };
 
-  const handleManualClick = (target: 'heat' | 'cool' | 'humid', currentOn: boolean) => {
+  const handleManualClick = (target: 'heat' | 'cool' | 'humid' | 'exhaust', currentOn: boolean) => {
     if (isRunning) {
       onBlockedManual();
       return;
     }
     const nextOn = !currentOn;
-    const names = { heat: 'HEATER', cool: 'COMPRESSOR', humid: 'HUMIDIFIER' };
+    const names = { heat: 'HEATER', cool: 'COMPRESSOR', humid: 'HUMIDIFIER', exhaust: 'EXHAUST' };
     onSendCommand(
       { type: 'manual', target, value: nextOn ? 1 : 0 },
       `MANUAL ${names[target]} → ${nextOn ? 'ON' : 'OFF'}`,
@@ -65,7 +67,7 @@ export function ActuatorStrip({
   return (
     <section
       aria-label="ปุ่มควบคุมและสถานะการทำงานของอุปกรณ์"
-      className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 xl:gap-3 xl:grid-cols-6"
+      className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-4 xl:grid-cols-7 xl:gap-2.5"
     >
       {/* 1. System Mode Button (RUNNING / PAUSED) */}
       <button
@@ -74,7 +76,7 @@ export function ActuatorStrip({
         disabled={Boolean(pendingCmd)}
         title={isRunning ? 'กดเพื่อหยุดระบบชั่วคราว (PAUSED)' : 'กดเพื่อเริ่มระบบอัตโนมัติ (RUNNING)'}
         className={cn(
-          'group col-span-2 flex cursor-pointer items-center justify-between gap-3 rounded-xl border px-4 py-3.5 text-left transition-all duration-150 hover:-translate-y-0.5 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8] disabled:cursor-wait disabled:opacity-80 md:col-span-1 xl:px-3',
+          'group col-span-2 flex cursor-pointer items-center justify-between gap-3 rounded-xl border px-4 py-3.5 text-left transition-all duration-150 hover:-translate-y-0.5 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8] disabled:cursor-wait disabled:opacity-80 md:col-span-2 xl:col-span-1 xl:px-3',
           isRunning
             ? 'border-[#10B981]/50 bg-[#10B981]/15 hover:border-[#10B981] hover:bg-[#10B981]/22'
             : 'border-[#EF4444]/50 bg-[#EF4444]/15 hover:border-[#EF4444] hover:bg-[#EF4444]/22',
@@ -116,7 +118,7 @@ export function ActuatorStrip({
             </p>
           </div>
         </div>
-        <span className="shrink-0 font-mono text-[11px] font-semibold text-[#CBD5E1] tabular-nums md:hidden">
+        <span className="shrink-0 font-mono text-[11px] font-semibold text-[#CBD5E1] tabular-nums xl:hidden">
           UP {formatUptime(latest?.up ?? 0)}
         </span>
       </button>
@@ -232,6 +234,47 @@ export function ActuatorStrip({
         </div>
       </button>
 
+      {/* 4.5. Dehumidifying Exhaust Fan Relay Button (IO6 Active-HIGH) */}
+      <button
+        type="button"
+        onClick={() => handleManualClick('exhaust', exhaustOn)}
+        disabled={Boolean(pendingCmd)}
+        title={isRunning ? 'ต้องกด PAUSED ที่ SYSTEM ก่อนเพื่อทดสอบรีเลย์' : 'กดเพื่อสลับเครื่องดูดอากาศลดความชื้น ON/OFF (IO6)'}
+        className={cn(
+          'group flex cursor-pointer items-center gap-3 rounded-xl border px-3.5 py-3 text-left transition-all duration-150 hover:-translate-y-0.5 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7C3AED] disabled:cursor-wait disabled:opacity-80 sm:px-4 xl:gap-2.5 xl:px-3',
+          exhaustOn
+            ? 'border-[#7C3AED]/70 bg-[#7C3AED]/15 shadow-sm shadow-[#7C3AED]/10 hover:border-[#7C3AED]'
+            : 'border-[#334155] bg-[#1E293B] hover:border-[#7C3AED]/60 hover:bg-[#243247]',
+          isRunning && 'opacity-90',
+        )}
+      >
+        <div
+          className={cn(
+            'flex size-10 shrink-0 items-center justify-center rounded-xl transition-colors',
+            exhaustOn ? 'bg-[#7C3AED] text-white' : 'bg-[#0F172A] text-[#64748B] group-hover:text-[#A78BFA]',
+          )}
+        >
+          {isPendingExhaust ? (
+            <Loader2 className="size-5 animate-spin text-[#A78BFA]" />
+          ) : (
+            <Fan className={cn('size-5', exhaustOn && 'animate-spin')} />
+          )}
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#94A3B8]">
+            EXHAUST
+          </p>
+          <div className="flex items-baseline justify-between gap-1">
+            <span className={cn('text-sm font-extrabold sm:text-base', exhaustOn ? 'text-[#C4B5FD]' : 'text-[#CBD5E1]')}>
+              {isPendingExhaust ? '...' : exhaustOn ? 'ON' : 'OFF'}
+            </span>
+            <span className="font-mono text-[11px] text-[#94A3B8] tabular-nums">
+              {stats.exhPct.toFixed(0)}%
+            </span>
+          </div>
+        </div>
+      </button>
+
       {/* 5. Uptime & Wi-Fi Signal Button (Opens Device Diagnostics) */}
       <button
         type="button"
@@ -266,7 +309,7 @@ export function ActuatorStrip({
         onClick={onOpenSettings}
         title="ตั้งค่าอุณหภูมิและความชื้น"
         aria-label="ตั้งค่าอุณหภูมิและความชื้น"
-        className="group col-span-2 flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-[#334155] bg-[#1E293B] px-3.5 py-3 text-left transition-all duration-150 hover:-translate-y-0.5 hover:border-[#38BDF8]/60 hover:bg-[#243247] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8] sm:px-4 md:col-span-1 xl:gap-2.5 xl:px-3"
+        className="group col-span-1 flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-[#334155] bg-[#1E293B] px-3.5 py-3 text-left transition-all duration-150 hover:-translate-y-0.5 hover:border-[#38BDF8]/60 hover:bg-[#243247] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8] sm:px-4 xl:gap-2.5 xl:px-3"
       >
         <div className="flex min-w-0 items-center gap-3 xl:gap-2.5">
           <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#0F172A] text-[#38BDF8] transition-colors group-hover:bg-[#38BDF8]/15 group-hover:text-[#7DD3FC]">
@@ -277,13 +320,10 @@ export function ActuatorStrip({
               SETTINGS
             </p>
             <p className="truncate text-sm font-extrabold text-[#F8FAFC] sm:text-base">
-              ตั้งค่าอุปกรณ์
+              ตั้งค่า
             </p>
           </div>
         </div>
-        <span className="shrink-0 text-[11px] font-medium text-[#94A3B8] md:hidden">
-          อุณหภูมิ · ความชื้น
-        </span>
       </button>
     </section>
   );

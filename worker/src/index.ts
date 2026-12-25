@@ -22,6 +22,7 @@ export interface TelemetryState {
   heat: number;
   cool: number;
   humid: number;
+  exh: number;
   rssi: number;
 }
 
@@ -55,7 +56,7 @@ export interface PendingCmd {
   id: number;
   ts: number;
   type: 'set_run' | 'manual' | 'set_cfg' | 'set_wifi' | 'scan_wifi';
-  target?: 'heat' | 'cool' | 'humid';
+  target?: 'heat' | 'cool' | 'humid' | 'exhaust';
   value?: 0 | 1;
   cfg?: DeviceConfig;
   ssid?: string;
@@ -160,6 +161,7 @@ function normalizeTelemetry(raw: Record<string, unknown>): TelemetryState {
     heat: raw.heat ? 1 : 0,
     cool: raw.cool ? 1 : 0,
     humid: raw.humid ? 1 : 0,
+    exh: raw.exh ? 1 : 0,
     rssi: Number(raw.rssi ?? 0),
   };
 }
@@ -436,7 +438,7 @@ export class IncubatorHub extends DurableObject<Env> {
       };
     } else if (type === 'manual') {
       const target = String(cmdIn.target || '');
-      if (target !== 'heat' && target !== 'cool' && target !== 'humid') {
+      if (target !== 'heat' && target !== 'cool' && target !== 'humid' && target !== 'exhaust') {
         return jsonRes({ ok: false, code: 'INVALID_TARGET', error: 'Invalid manual target' }, 400);
       }
       cleanCmd = {

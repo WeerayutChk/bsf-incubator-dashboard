@@ -105,6 +105,7 @@ function normalizeRow(raw: Record<string, unknown>): TelemetryPoint {
     heat: Boolean(Number(raw.heat ?? raw.Heat_On ?? 0)),
     cool: Boolean(Number(raw.cool ?? raw.Cool_On ?? 0)),
     humid: Boolean(Number(raw.humid ?? raw.Humid_On ?? 0)),
+    exh: Boolean(Number(raw.exh ?? raw.Exhaust_On ?? 0)),
     rssi: Number(raw.rssi ?? raw.RSSI_dBm ?? 0),
   };
 }

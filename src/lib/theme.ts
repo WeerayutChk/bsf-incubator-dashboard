@@ -175,6 +175,7 @@ export function computeStats(rows: TelemetryPoint[]): TelemetryStats {
   let heatCnt = 0;
   let coolCnt = 0;
   let humidCnt = 0;
+  let exhCnt = 0;
 
   for (const r of rows) {
     if (isValidTemp(r.t)) {
@@ -192,6 +193,7 @@ export function computeStats(rows: TelemetryPoint[]): TelemetryStats {
     if (r.heat) heatCnt++;
     if (r.cool) coolCnt++;
     if (r.humid) humidCnt++;
+    if (r.exh) exhCnt++;
   }
 
   const total = rows.length || 1;
@@ -206,6 +208,7 @@ export function computeStats(rows: TelemetryPoint[]): TelemetryStats {
     heatPct: (heatCnt / total) * 100,
     coolPct: (coolCnt / total) * 100,
     humidPct: (humidCnt / total) * 100,
+    exhPct: (exhCnt / total) * 100,
   };
 }
 
