@@ -1,5 +1,6 @@
 import type {
   DashboardConfig,
+  OtaReleaseInfo,
   PendingCommand,
   RemoteCommand,
   TelemetryPoint,
@@ -276,5 +277,39 @@ export async function sendRemoteCommand(
     verified: Boolean(json.verified),
     pendingCmd: (json.pendingCmd as PendingCommand | null | undefined) ?? null,
     viaRealtime,
+  };
+}
+
+export async function fetchLatestOtaInfo(config: DashboardConfig): Promise<OtaReleaseInfo> {
+  const base = normalizeBaseUrl(config.realtimeUrl);
+  if (!base) {
+    throw new TelemetryFetchError('ยังไม่ได้ตั้งค่า Realtime Hub URL', 'MISSING_HUB');
+  }
+  let res: Response;
+  try {
+    res = await fetch(`${base}/api/ota/latest?t=${Date.now()}`, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+    });
+  } catch {
+    throw new TelemetryFetchError('ไม่สามารถเชื่อมต่อเพื่อเช็กเวอร์ชัน OTA ได้', 'NETWORK_ERROR');
+  }
+  let json: Record<string, unknown>;
+  try {
+    json = (await res.json()) as Record<string, unknown>;
+  } catch {
+    throw new TelemetryFetchError('ข้อมูลเวอร์ชัน OTA ไม่ถูกต้อง', 'INVALID_JSON');
+  }
+  if (!res.ok || json.ok === false || !json.version) {
+    throw new TelemetryFetchError(String(json.error || `HTTP ${res.status}`), 'OTA_CHECK_ERR');
+  }
+  return {
+    ok: true,
+    version: String(json.version),
+    file: String(json.file ?? 'BSF_Incubator.ino.bin'),
+    size: Number(json.size ?? 0),
+    sha256: String(json.sha256 ?? ''),
+    notes: String(json.notes ?? ''),
+    checkedAt: String(json.checkedAt ?? new Date().toISOString()),
   };
 }

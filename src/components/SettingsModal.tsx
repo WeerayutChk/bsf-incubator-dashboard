@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronUp,
+  Download,
   Droplets,
   Eye,
   EyeOff,
@@ -36,6 +37,7 @@ interface SettingsModalProps {
   onSaveDeviceCfg: (cfg: DeviceTuningConfig) => void;
   onChangeWifi: (ssid: string, pass: string) => void;
   onScanWifi: () => void;
+  onOpenOta: () => void;
 }
 
 interface NumFieldProps {
@@ -148,6 +150,7 @@ export function SettingsModal({
   onSaveDeviceCfg,
   onChangeWifi,
   onScanWifi,
+  onOpenOta,
 }: SettingsModalProps) {
   const [draft, setDraft] = useState<DeviceTuningConfig>(deviceCfg ?? DEFAULT_DEVICE_CONFIG);
   const [isDirty, setIsDirty] = useState(false);
@@ -614,6 +617,26 @@ export function SettingsModal({
                 </div>
               </div>
             )}
+          </div>
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-[#334155] bg-[#1E293B]/50 px-3.5 py-2.5">
+            <div className="flex min-w-0 items-center gap-2">
+              <Download className="size-4 shrink-0 text-[#38BDF8]" />
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-[#F8FAFC]">อัปเดตเฟิร์มแวร์ (OTA)</p>
+                <p className="truncate text-[10px] text-[#94A3B8]">ตรวจสอบเวอร์ชันล่าสุดและสั่งอัปเดตระยะไกล</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenOta();
+              }}
+              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-[#0284C7]/60 bg-[#0284C7]/20 px-2.5 text-[11px] font-bold text-[#7DD3FC] transition-colors hover:bg-[#0284C7]/35"
+            >
+              <Download className="size-3.5" />
+              เช็ก / อัปเดต
+            </button>
           </div>
         </form>
 

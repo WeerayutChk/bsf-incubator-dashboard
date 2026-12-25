@@ -59,7 +59,7 @@ export interface WifiScanNet {
 export interface PendingCmd {
   id: number;
   ts: number;
-  type: 'set_run' | 'manual' | 'set_cfg' | 'set_wifi' | 'scan_wifi';
+  type: 'set_run' | 'manual' | 'set_cfg' | 'set_wifi' | 'scan_wifi' | 'ota_check' | 'ota_update';
   target?: 'heat' | 'cool' | 'humid' | 'exhaust';
   value?: 0 | 1;
   cfg?: DeviceConfig;
@@ -499,6 +499,18 @@ export class IncubatorHub extends DurableObject<Env> {
         ts: nowMs,
         type: 'scan_wifi',
       };
+    } else if (type === 'ota_check') {
+      cleanCmd = {
+        id: nowMs,
+        ts: nowMs,
+        type: 'ota_check',
+      };
+    } else if (type === 'ota_update') {
+      cleanCmd = {
+        id: nowMs,
+        ts: nowMs,
+        type: 'ota_update',
+      };
     } else {
       return jsonRes({ ok: false, code: 'INVALID_CMD', error: 'Unknown command type' }, 400);
     }
@@ -740,6 +752,37 @@ export default {
 
     if (url.pathname === '/health') {
       return jsonRes({ ok: true, service: 'bsf-incubator-hub' });
+    }
+
+    // Proxy latest GitHub OTA release metadata (avoids browser CORS issues, always fresh)
+    if (url.pathname === '/api/ota/latest' && request.method === 'GET') {
+      const otaUrl = 'https://github.com/WeerayutChk/bsf-incubator-firmware/releases/latest/download/version.json';
+      try {
+        const res = await fetch(`${otaUrl}?t=${Date.now()}`, {
+          method: 'GET',
+          redirect: 'follow',
+          headers: {
+            Accept: 'application/json',
+            'User-Agent': 'bsf-incubator-hub',
+            'Cache-Control': 'no-cache',
+          },
+        });
+        if (!res.ok) {
+          return jsonRes({ ok: false, error: `GitHub HTTP ${res.status}` }, 502);
+        }
+        const data = (await res.json()) as Record<string, unknown>;
+        return jsonRes({
+          ok: true,
+          version: String(data.version ?? ''),
+          file: String(data.file ?? 'BSF_Incubator.ino.bin'),
+          size: Number(data.size ?? 0),
+          sha256: String(data.sha256 ?? ''),
+          notes: String(data.notes ?? ''),
+          checkedAt: new Date().toISOString(),
+        });
+      } catch (err) {
+        return jsonRes({ ok: false, error: err instanceof Error ? err.message : String(err) }, 502);
+      }
     }
 
     // Forward historical data requests to Google Apps Script (so 7-day charts & CSV keep working)

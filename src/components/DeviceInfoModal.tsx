@@ -1,9 +1,29 @@
 import { useEffect, useRef } from 'react';
-import { Cpu, Lock, LockOpen, Settings, Wifi, X } from 'lucide-react';
+import {
+  CheckCircle2,
+  Cpu,
+  Download,
+  Loader2,
+  Lock,
+  LockOpen,
+  RefreshCw,
+  Settings,
+  Wifi,
+  X,
+} from 'lucide-react';
 import { WifiBars } from './WifiBars';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import { formatRelativeTime, formatThaiDateTime, formatUptime, getWifiBars } from '../lib/theme';
-import type { PendingCommand, TelemetryPoint } from '../types/telemetry';
+import type { OtaReleaseInfo, PendingCommand, TelemetryPoint } from '../types/telemetry';
+
+function compareSemVer(a: string, b: string): number {
+  const pa = a.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  const pb = b.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < 3; i++) {
+    if ((pa[i] ?? 0) !== (pb[i] ?? 0)) return (pa[i] ?? 0) > (pb[i] ?? 0) ? 1 : -1;
+  }
+  return 0;
+}
 
 interface DeviceInfoModalProps {
   open: boolean;
@@ -13,9 +33,16 @@ interface DeviceInfoModalProps {
   pinConfigured?: boolean;
   hasSessionPin: boolean;
   pendingCmd: PendingCommand | null;
+  otaInfo: OtaReleaseInfo | null;
+  otaChecking: boolean;
+  otaError: string | null;
+  otaUpdatingTarget: string | null;
+  sendingCmd: boolean;
   onClose: () => void;
   onLockPin: () => void;
   onOpenSettings: () => void;
+  onCheckOta: () => void;
+  onStartOtaUpdate: (targetVer: string) => void;
 }
 
 export function DeviceInfoModal({
@@ -26,9 +53,16 @@ export function DeviceInfoModal({
   pinConfigured,
   hasSessionPin,
   pendingCmd,
+  otaInfo,
+  otaChecking,
+  otaError,
+  otaUpdatingTarget,
+  sendingCmd,
   onClose,
   onLockPin,
   onOpenSettings,
+  onCheckOta,
+  onStartOtaUpdate,
 }: DeviceInfoModalProps) {
   const ref = useRef<HTMLDivElement>(null);
 
@@ -42,6 +76,10 @@ export function DeviceInfoModal({
 
   const rssi = latest?.rssi ?? 0;
   const wifi = getWifiBars(rssi, deviceOnline);
+  const currentFw = latest?.fw ?? '';
+  const hasNewOta = Boolean(otaInfo?.version && currentFw && compareSemVer(otaInfo.version, currentFw) > 0);
+  const isUpToDate = Boolean(otaInfo?.version && currentFw && compareSemVer(otaInfo.version, currentFw) <= 0);
+  const supportsDirectWebOta = Boolean(currentFw && compareSemVer(currentFw, '1.0.34') >= 0);
 
   return (
     <div
@@ -150,6 +188,110 @@ export function DeviceInfoModal({
             )}
           </div>
 
+          {/* Firmware OTA Update Section */}
+          <div className="space-y-2.5 rounded-xl border border-[#334155] bg-[#1E293B]/60 p-3.5">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-start gap-2">
+                <Download className="mt-0.5 size-4 shrink-0 text-[#38BDF8]" />
+                <div>
+                  <p className="text-xs font-extrabold text-[#F8FAFC]">
+                    อัปเดตเฟิร์มแวร์ (OTA)
+                  </p>
+                  <p className="mt-0.5 font-mono text-[11px] text-[#94A3B8]">
+                    ปัจจุบัน: <span className="font-bold text-[#F8FAFC]">{currentFw ? `v${currentFw}` : '--'}</span>
+                    {otaInfo?.version && (
+                      <>
+                        {' · '}ล่าสุด:{' '}
+                        <span className={hasNewOta ? 'font-bold text-[#34D399]' : 'font-bold text-[#CBD5E1]'}>
+                          v{otaInfo.version}
+                        </span>
+                      </>
+                    )}
+                  </p>
+                </div>
+              </div>
+              {isUpToDate && (
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#10B981]/40 bg-[#10B981]/15 px-2 py-0.5 text-[10px] font-bold text-[#34D399]">
+                  <CheckCircle2 className="size-3" /> ล่าสุดแล้ว
+                </span>
+              )}
+              {hasNewOta && (
+                <span className="inline-flex shrink-0 items-center rounded-full border border-[#F59E0B]/50 bg-[#F59E0B]/15 px-2 py-0.5 text-[10px] font-bold text-[#FBBF24]">
+                  มีเวอร์ชันใหม่
+                </span>
+              )}
+            </div>
+
+            {otaError && (
+              <p className="rounded-lg border border-[#EF4444]/40 bg-[#EF4444]/10 px-2.5 py-1.5 text-[11px] text-[#FCA5A5]">
+                {otaError}
+              </p>
+            )}
+
+            {otaUpdatingTarget && (
+              <div className="flex items-center gap-2 rounded-lg border border-[#38BDF8]/40 bg-[#38BDF8]/10 px-2.5 py-2 text-[11px] text-[#BAE6FD]">
+                <Loader2 className="size-3.5 shrink-0 animate-spin text-[#38BDF8]" />
+                <span>
+                  สั่ง ESP32 อัปเดตเป็น <strong className="font-mono">v{otaUpdatingTarget}</strong> แล้ว — กำลังดาวน์โหลด/แฟลชและรีบูต (~20–40 วินาที)
+                </span>
+              </div>
+            )}
+
+            {otaInfo?.notes && (
+              <div className="rounded-lg border border-[#334155] bg-[#0B1120] px-2.5 py-2 text-[11px] leading-relaxed text-[#CBD5E1]">
+                <p className="mb-0.5 font-mono text-[10px] text-[#64748B]">
+                  v{otaInfo.version}
+                  {otaInfo.size > 0 ? ` · ${(otaInfo.size / 1024 / 1024).toFixed(2)} MB` : ''}
+                  {otaInfo.sha256 ? ` · ${otaInfo.sha256.slice(0, 10)}…` : ''}
+                </p>
+                <p>{otaInfo.notes}</p>
+              </div>
+            )}
+
+            {hasNewOta && !supportsDirectWebOta && (
+              <p className="rounded-lg border border-[#F59E0B]/35 bg-[#F59E0B]/10 px-2.5 py-1.5 text-[11px] leading-snug text-[#FDE68A]">
+                เฟิร์มแวร์ v{currentFw} จะเช็กและอัปเดตอัตโนมัติในรอบทุก 5 นาที (หรือกด <strong className="font-mono">SYSTEM → CHECK OTA</strong> บนจอ) — หลังอัปเป็น <strong className="font-mono">v1.0.34+</strong> จะสั่งอัปเดตจากหน้าเว็บได้ทันทีครับ
+              </p>
+            )}
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={otaChecking}
+                onClick={onCheckOta}
+                className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-[#334155] bg-[#0F172A] px-3 text-xs font-bold text-[#E2E8F0] transition-colors hover:border-[#38BDF8]/60 hover:text-white disabled:opacity-60"
+              >
+                {otaChecking ? (
+                  <Loader2 className="size-3.5 animate-spin text-[#38BDF8]" />
+                ) : (
+                  <RefreshCw className="size-3.5 text-[#38BDF8]" />
+                )}
+                {otaChecking ? 'กำลังเช็ก...' : 'ตรวจสอบอัปเดต'}
+              </button>
+
+              <button
+                type="button"
+                disabled={
+                  !deviceOnline ||
+                  !hasNewOta ||
+                  !supportsDirectWebOta ||
+                  sendingCmd ||
+                  Boolean(pendingCmd) ||
+                  Boolean(otaUpdatingTarget)
+                }
+                onClick={() => otaInfo?.version && onStartOtaUpdate(otaInfo.version)}
+                className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-[#0284C7] px-3 text-xs font-extrabold text-white transition-colors hover:bg-[#0369A1] disabled:cursor-not-allowed disabled:bg-[#334155] disabled:text-[#64748B]"
+              >
+                {otaUpdatingTarget ? (
+                  <Loader2 className="size-3.5 animate-spin" />
+                ) : (
+                  <Download className="size-3.5" />
+                )}
+                {otaUpdatingTarget ? 'กำลังอัปเดต...' : 'อัปเดต OTA'}
+              </button>
+            </div>
+          </div>
+
           {pendingCmd && (
             <div className="rounded-xl border border-[#F59E0B]/40 bg-[#F59E0B]/10 px-3 py-2 text-xs text-[#FDE68A]">
               มีคำสั่งค้างรอ ESP32 ดึงไปทำงาน:{' '}
@@ -162,7 +304,11 @@ export function DeviceInfoModal({
                       ? `เปลี่ยน Wi-Fi → ${pendingCmd.ssid ?? ''}`
                       : pendingCmd.type === 'scan_wifi'
                         ? 'สแกนหาเครือข่าย Wi-Fi'
-                        : `MANUAL ${pendingCmd.target?.toUpperCase()} ${pendingCmd.value ? 'ON' : 'OFF'}`}
+                        : pendingCmd.type === 'ota_check'
+                          ? 'ตรวจสอบอัปเดต OTA'
+                          : pendingCmd.type === 'ota_update'
+                            ? 'อัปเดตเฟิร์มแวร์ OTA'
+                            : `MANUAL ${pendingCmd.target?.toUpperCase()} ${pendingCmd.value ? 'ON' : 'OFF'}`}
               </strong>
             </div>
           )}

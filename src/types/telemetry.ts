@@ -91,6 +91,16 @@ export const DEFAULT_DEVICE_CONFIG: DeviceTuningConfig = {
   en_exh: 1,
 };
 
+export interface OtaReleaseInfo {
+  ok: boolean;
+  version: string;
+  file: string;
+  size: number;
+  sha256: string;
+  notes: string;
+  checkedAt: string;
+}
+
 export interface WifiScanNetwork {
   ssid: string;
   rssi: number;
@@ -103,13 +113,15 @@ export type RemoteCommand =
   | { type: 'set_cfg'; cfg: DeviceTuningConfig }
   | { type: 'set_wifi'; ssid: string; pass: string }
   | { type: 'scan_wifi' }
+  | { type: 'ota_check' }
+  | { type: 'ota_update' }
   | { type: 'verify_pin' };
 
 export interface PendingCommand {
   id: number;
   ts: number;
   age_ms?: number;
-  type: 'set_run' | 'manual' | 'set_cfg' | 'set_wifi' | 'scan_wifi' | 'verify_pin';
+  type: 'set_run' | 'manual' | 'set_cfg' | 'set_wifi' | 'scan_wifi' | 'ota_check' | 'ota_update' | 'verify_pin';
   target?: 'heat' | 'cool' | 'humid' | 'exhaust';
   value?: 0 | 1;
   cfg?: DeviceTuningConfig;

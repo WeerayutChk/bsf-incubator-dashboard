@@ -10,6 +10,7 @@ import { PinControlModal } from './components/PinControlModal';
 import { DeviceInfoModal } from './components/DeviceInfoModal';
 import {
   buildRealtimeWsUrl,
+  fetchLatestOtaInfo,
   fetchTelemetry,
   getSessionPin,
   loadConfig,
@@ -33,6 +34,7 @@ import type {
   ConnectionMode,
   DashboardConfig,
   DeviceTuningConfig,
+  OtaReleaseInfo,
   PendingCommand,
   RemoteCommand,
   TelemetryPoint,
@@ -121,6 +123,10 @@ export default function App() {
   const [wifiScanResults, setWifiScanResults] = useState<WifiScanNetwork[]>([]);
   const [wifiScanTs, setWifiScanTs] = useState<number>(0);
   const [wifiScanning, setWifiScanning] = useState(false);
+  const [otaInfo, setOtaInfo] = useState<OtaReleaseInfo | null>(null);
+  const [otaChecking, setOtaChecking] = useState(false);
+  const [otaError, setOtaError] = useState<string | null>(null);
+  const [otaUpdatingTarget, setOtaUpdatingTarget] = useState<string | null>(null);
   const [pinModal, setPinModal] = useState<{ open: boolean; cmd: RemoteCommand | null; label: string }>({
     open: false,
     cmd: null,
@@ -467,6 +473,9 @@ export default function App() {
         if (cmd.type === 'scan_wifi') {
           setWifiScanning(true);
         }
+        if (cmd.type === 'ota_update') {
+          setOtaUpdatingTarget(otaInfo?.version || 'latest');
+        }
         showToast(
           'success',
           res.viaRealtime
@@ -490,12 +499,13 @@ export default function App() {
           showToast('error', message);
           setPinModal({ open: false, cmd: null, label: '' });
           if (cmd.type === 'scan_wifi') setWifiScanning(false);
+          if (cmd.type === 'ota_update') setOtaUpdatingTarget(null);
         }
       } finally {
         setSendingCmd(false);
       }
     },
-    [config, loadData, range, showToast],
+    [config, loadData, otaInfo?.version, range, showToast],
   );
 
   const handleRequestCommand = useCallback(
@@ -615,6 +625,48 @@ export default function App() {
   const handleScanWifi = () => {
     handleRequestCommand({ type: 'scan_wifi' }, 'สแกนหาเครือข่าย Wi-Fi ใกล้เคียง');
   };
+
+  const handleCheckOta = useCallback(async () => {
+    setOtaChecking(true);
+    setOtaError(null);
+    try {
+      const info = await fetchLatestOtaInfo(config);
+      setOtaInfo(info);
+    } catch (err) {
+      setOtaError(err instanceof Error ? err.message : 'ตรวจสอบอัปเดตไม่สำเร็จ');
+    } finally {
+      setOtaChecking(false);
+    }
+  }, [config]);
+
+  const handleStartOtaUpdate = (targetVer: string) => {
+    handleRequestCommand(
+      { type: 'ota_update' },
+      `อัปเดตเฟิร์มแวร์ OTA → v${targetVer}`,
+    );
+  };
+
+  useEffect(() => {
+    if (deviceInfoOpen && !otaInfo && !otaChecking) {
+      void handleCheckOta();
+    }
+  }, [deviceInfoOpen, otaInfo, otaChecking, handleCheckOta]);
+
+  useEffect(() => {
+    if (otaUpdatingTarget && latest?.fw && latest.fw === otaUpdatingTarget) {
+      setOtaUpdatingTarget(null);
+      showToast('success', `อัปเดตเฟิร์มแวร์เป็น v${otaUpdatingTarget} สำเร็จแล้ว!`);
+    }
+  }, [otaUpdatingTarget, latest?.fw, showToast]);
+
+  useEffect(() => {
+    if (!otaUpdatingTarget) return;
+    const t = window.setTimeout(() => {
+      setOtaUpdatingTarget(null);
+      showToast('warning', 'หมดเวลารอรีบูต OTA — โปรดตรวจสอบสถานะอุปกรณ์หรือเวอร์ชันบนหน้าจอ');
+    }, 120_000);
+    return () => window.clearTimeout(t);
+  }, [otaUpdatingTarget, showToast]);
 
   return (
     <div className="min-h-screen bg-[#0F172A] text-[#F8FAFC]">
@@ -827,6 +879,7 @@ export default function App() {
         onSaveDeviceCfg={handleSaveDeviceCfg}
         onChangeWifi={handleChangeWifi}
         onScanWifi={handleScanWifi}
+        onOpenOta={() => setDeviceInfoOpen(true)}
       />
 
       <PinControlModal
@@ -853,9 +906,16 @@ export default function App() {
         pinConfigured={wsConnected ? wsPinConfigured : data?.pinConfigured}
         hasSessionPin={Boolean(sessionPin)}
         pendingCmd={pendingCmd}
+        otaInfo={otaInfo}
+        otaChecking={otaChecking}
+        otaError={otaError}
+        otaUpdatingTarget={otaUpdatingTarget}
+        sendingCmd={sendingCmd}
         onClose={() => setDeviceInfoOpen(false)}
         onLockPin={handleLockPin}
         onOpenSettings={() => setSettingsOpen(true)}
+        onCheckOta={() => void handleCheckOta()}
+        onStartOtaUpdate={handleStartOtaUpdate}
       />
     </div>
   );
