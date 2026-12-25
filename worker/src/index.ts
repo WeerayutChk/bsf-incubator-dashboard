@@ -44,6 +44,10 @@ export interface DeviceConfig {
   hm_pc: number;
   hm_ph: number;
   hm_cf: number;
+  en_heat: number;
+  en_cool: number;
+  en_hum: number;
+  en_exh: number;
 }
 
 export interface WifiScanNet {
@@ -88,6 +92,15 @@ function sanitizeDeviceConfig(raw: Record<string, unknown>, base?: Partial<Devic
     hm_pc: base?.hm_pc ?? 90,
     hm_ph: base?.hm_ph ?? 30,
     hm_cf: base?.hm_cf ?? 15,
+    en_heat: base?.en_heat ?? 1,
+    en_cool: base?.en_cool ?? 1,
+    en_hum: base?.en_hum ?? 1,
+    en_exh: base?.en_exh ?? 1,
+  };
+  const toBit = (v: unknown, fallback: number): number => {
+    if (v === undefined || v === null) return fallback ? 1 : 0;
+    if (typeof v === 'boolean') return v ? 1 : 0;
+    return Number(v) ? 1 : 0;
   };
   return {
     t_set: Number(clampNum(raw.t_set, d.t_set, 15, 48).toFixed(1)),
@@ -107,6 +120,10 @@ function sanitizeDeviceConfig(raw: Record<string, unknown>, base?: Partial<Devic
     hm_pc: Math.round(clampNum(raw.hm_pc, d.hm_pc, 15, 300)),
     hm_ph: Math.round(clampNum(raw.hm_ph, d.hm_ph, 10, 180)),
     hm_cf: Math.round(clampNum(raw.hm_cf, d.hm_cf, 0, 60)),
+    en_heat: toBit(raw.en_heat, d.en_heat),
+    en_cool: toBit(raw.en_cool, d.en_cool),
+    en_hum: toBit(raw.en_hum, d.en_hum),
+    en_exh: toBit(raw.en_exh, d.en_exh),
   };
 }
 

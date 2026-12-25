@@ -1,11 +1,12 @@
 import { Droplets, Fan, Flame, Loader2, Lock, Pause, Play, Settings, Snowflake, Wifi } from 'lucide-react';
 import { cn } from '../lib/cn';
 import { formatUptime, getWifiBars } from '../lib/theme';
-import type { PendingCommand, RemoteCommand, TelemetryPoint, TelemetryStats } from '../types/telemetry';
+import type { DeviceTuningConfig, PendingCommand, RemoteCommand, TelemetryPoint, TelemetryStats } from '../types/telemetry';
 
 interface ActuatorStripProps {
   latest: TelemetryPoint | null;
   stats: TelemetryStats;
+  deviceCfg: DeviceTuningConfig | null;
   deviceOnline: boolean;
   isDemo: boolean;
   pendingCmd: PendingCommand | null;
@@ -19,6 +20,7 @@ interface ActuatorStripProps {
 export function ActuatorStrip({
   latest,
   stats,
+  deviceCfg,
   deviceOnline,
   isDemo,
   pendingCmd,
@@ -34,6 +36,12 @@ export function ActuatorStrip({
   const coolOn = Boolean(latest?.cool);
   const humidOn = Boolean(latest?.humid);
   const exhaustOn = Boolean(latest?.exh);
+  const autoHeatOff = deviceCfg?.en_heat === 0;
+  const autoCoolOff = deviceCfg?.en_cool === 0;
+  const autoHumidOff = deviceCfg?.en_hum === 0;
+  const autoExhaustOff = deviceCfg?.en_exh === 0;
+  const disabledAutoCount =
+    (autoHeatOff ? 1 : 0) + (autoCoolOff ? 1 : 0) + (autoHumidOff ? 1 : 0) + (autoExhaustOff ? 1 : 0);
   const rssi = latest?.rssi ?? 0;
   const wifi = getWifiBars(rssi, isDemo || deviceOnline);
 
@@ -135,6 +143,7 @@ export function ActuatorStrip({
             ? 'border-[#EA580C]/70 bg-[#EA580C]/15 shadow-sm shadow-[#EA580C]/10 hover:border-[#EA580C]'
             : 'border-[#334155] bg-[#1E293B] hover:border-[#EA580C]/60 hover:bg-[#243247]',
           isRunning && 'opacity-90',
+          autoHeatOff && !heatOn && 'border-dashed border-[#475569] opacity-60',
         )}
       >
         <div
@@ -146,8 +155,13 @@ export function ActuatorStrip({
           {isPendingHeat ? <Loader2 className="size-5 animate-spin text-[#FB923C]" /> : <Flame className="size-5" />}
         </div>
         <div className="min-w-0 flex-1">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#94A3B8]">
-            HEATER
+          <p className="flex items-center justify-between gap-1 text-[11px] font-semibold uppercase tracking-wider text-[#94A3B8]">
+            <span>HEATER</span>
+            {autoHeatOff && (
+              <span className="rounded bg-[#334155] px-1 py-0.5 text-[8px] font-bold tracking-normal text-[#FDE68A]">
+                AUTO OFF
+              </span>
+            )}
           </p>
           <div className="flex items-baseline justify-between gap-1">
             <span className={cn('text-sm font-extrabold sm:text-base', heatOn ? 'text-[#FB923C]' : 'text-[#CBD5E1]')}>
@@ -172,6 +186,7 @@ export function ActuatorStrip({
             ? 'border-[#0284C7]/70 bg-[#0284C7]/15 shadow-sm shadow-[#0284C7]/10 hover:border-[#0284C7]'
             : 'border-[#334155] bg-[#1E293B] hover:border-[#0284C7]/60 hover:bg-[#243247]',
           isRunning && 'opacity-90',
+          autoCoolOff && !coolOn && 'border-dashed border-[#475569] opacity-60',
         )}
       >
         <div
@@ -183,8 +198,13 @@ export function ActuatorStrip({
           {isPendingCool ? <Loader2 className="size-5 animate-spin text-[#38BDF8]" /> : <Snowflake className="size-5" />}
         </div>
         <div className="min-w-0 flex-1">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#94A3B8]">
-            COMPRESSOR
+          <p className="flex items-center justify-between gap-1 text-[11px] font-semibold uppercase tracking-wider text-[#94A3B8]">
+            <span>COMPRESSOR</span>
+            {autoCoolOff && (
+              <span className="rounded bg-[#334155] px-1 py-0.5 text-[8px] font-bold tracking-normal text-[#FDE68A]">
+                AUTO OFF
+              </span>
+            )}
           </p>
           <div className="flex items-baseline justify-between gap-1">
             <span className={cn('text-sm font-extrabold sm:text-base', coolOn ? 'text-[#38BDF8]' : 'text-[#CBD5E1]')}>
@@ -209,6 +229,7 @@ export function ActuatorStrip({
             ? 'border-[#0891B2]/70 bg-[#0891B2]/15 shadow-sm shadow-[#0891B2]/10 hover:border-[#0891B2]'
             : 'border-[#334155] bg-[#1E293B] hover:border-[#0891B2]/60 hover:bg-[#243247]',
           isRunning && 'opacity-90',
+          autoHumidOff && !humidOn && 'border-dashed border-[#475569] opacity-60',
         )}
       >
         <div
@@ -220,8 +241,13 @@ export function ActuatorStrip({
           {isPendingHumid ? <Loader2 className="size-5 animate-spin text-[#22D3EE]" /> : <Droplets className="size-5" />}
         </div>
         <div className="min-w-0 flex-1">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#94A3B8]">
-            HUMIDIFIER
+          <p className="flex items-center justify-between gap-1 text-[11px] font-semibold uppercase tracking-wider text-[#94A3B8]">
+            <span>HUMIDIFIER</span>
+            {autoHumidOff && (
+              <span className="rounded bg-[#334155] px-1 py-0.5 text-[8px] font-bold tracking-normal text-[#FDE68A]">
+                AUTO OFF
+              </span>
+            )}
           </p>
           <div className="flex items-baseline justify-between gap-1">
             <span className={cn('text-sm font-extrabold sm:text-base', humidOn ? 'text-[#22D3EE]' : 'text-[#CBD5E1]')}>
@@ -246,6 +272,7 @@ export function ActuatorStrip({
             ? 'border-[#7C3AED]/70 bg-[#7C3AED]/15 shadow-sm shadow-[#7C3AED]/10 hover:border-[#7C3AED]'
             : 'border-[#334155] bg-[#1E293B] hover:border-[#7C3AED]/60 hover:bg-[#243247]',
           isRunning && 'opacity-90',
+          autoExhaustOff && !exhaustOn && 'border-dashed border-[#475569] opacity-60',
         )}
       >
         <div
@@ -261,8 +288,13 @@ export function ActuatorStrip({
           )}
         </div>
         <div className="min-w-0 flex-1">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#94A3B8]">
-            EXHAUST
+          <p className="flex items-center justify-between gap-1 text-[11px] font-semibold uppercase tracking-wider text-[#94A3B8]">
+            <span>EXHAUST</span>
+            {autoExhaustOff && (
+              <span className="rounded bg-[#334155] px-1 py-0.5 text-[8px] font-bold tracking-normal text-[#FDE68A]">
+                AUTO OFF
+              </span>
+            )}
           </p>
           <div className="flex items-baseline justify-between gap-1">
             <span className={cn('text-sm font-extrabold sm:text-base', exhaustOn ? 'text-[#C4B5FD]' : 'text-[#CBD5E1]')}>
@@ -320,7 +352,7 @@ export function ActuatorStrip({
               SETTINGS
             </p>
             <p className="truncate text-sm font-extrabold text-[#F8FAFC] sm:text-base">
-              ตั้งค่า
+              {disabledAutoCount > 0 ? `ตั้งค่า (${4 - disabledAutoCount}/4)` : 'ตั้งค่า'}
             </p>
           </div>
         </div>

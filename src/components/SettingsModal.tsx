@@ -2,14 +2,19 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronUp,
+  Droplets,
   Eye,
   EyeOff,
+  Fan,
+  Flame,
   Loader2,
   Lock,
+  Power,
   RefreshCw,
   RotateCcw,
   Save,
   Settings,
+  Snowflake,
   Thermometer,
   Wifi,
   X,
@@ -188,6 +193,14 @@ export function SettingsModal({
     setIsDirty(true);
   };
 
+  const toggleAutoEnable = (key: 'en_heat' | 'en_cool' | 'en_hum' | 'en_exh') => {
+    setDraft((prev) => ({
+      ...prev,
+      [key]: prev[key] === 0 ? 1 : 0,
+    }));
+    setIsDirty(true);
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const cl = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
@@ -198,6 +211,10 @@ export function SettingsModal({
       t_hys: Number(cl(draft.t_hys, 0.2, 3.0).toFixed(1)),
       h_set: Math.round(cl(draft.h_set, 20, 95)),
       h_hys: Math.round(cl(draft.h_hys, 1, 15)),
+      en_heat: draft.en_heat === 0 ? 0 : 1,
+      en_cool: draft.en_cool === 0 ? 0 : 1,
+      en_hum: draft.en_hum === 0 ? 0 : 1,
+      en_exh: draft.en_exh === 0 ? 0 : 1,
     });
   };
 
@@ -320,6 +337,118 @@ export function SettingsModal({
               step={1}
               onChange={(v) => update('h_hys', v)}
             />
+          </div>
+
+          {/* Per-Actuator AUTO Mode Enable/Disable Toggles (for research experiments) */}
+          <div className="space-y-2.5 rounded-xl border border-[#334155] bg-[#1E293B]/50 p-3.5">
+            <div className="flex items-start gap-2">
+              <Power className="mt-0.5 size-4 shrink-0 text-[#38BDF8]" />
+              <div>
+                <h3 className="text-xs font-extrabold text-[#F8FAFC]">
+                  เปิดใช้งานอุปกรณ์ในโหมดอัตโนมัติ (AUTO)
+                </h3>
+                <p className="mt-0.5 text-[11px] leading-snug text-[#94A3B8]">
+                  ปิดอุปกรณ์ที่ไม่ต้องการให้ทำงานระหว่างการทดลอง — โหมด Manual ยังทดสอบได้ตามปกติ
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {([
+                {
+                  key: 'en_heat' as const,
+                  label: 'ฮีตเตอร์ (HEAT)',
+                  sub: 'ทำความร้อนเมื่อต่ำกว่าเป้า',
+                  icon: Flame,
+                  activeCard: 'border-[#EA580C]/60 bg-[#EA580C]/12',
+                  activeIcon: 'bg-[#EA580C] text-white',
+                  activePill: 'bg-[#EA580C] text-white',
+                  activeSwitch: 'bg-[#EA580C]',
+                },
+                {
+                  key: 'en_cool' as const,
+                  label: 'คอมเพรสเซอร์ (COOL)',
+                  sub: 'ทำความเย็นเมื่อสูงกว่าเป้า',
+                  icon: Snowflake,
+                  activeCard: 'border-[#0284C7]/60 bg-[#0284C7]/12',
+                  activeIcon: 'bg-[#0284C7] text-white',
+                  activePill: 'bg-[#0284C7] text-white',
+                  activeSwitch: 'bg-[#0284C7]',
+                },
+                {
+                  key: 'en_hum' as const,
+                  label: 'เพิ่มความชื้น (HUMID)',
+                  sub: 'พ่นหมอกเมื่อความชื้นต่ำ',
+                  icon: Droplets,
+                  activeCard: 'border-[#0891B2]/60 bg-[#0891B2]/12',
+                  activeIcon: 'bg-[#0891B2] text-white',
+                  activePill: 'bg-[#0891B2] text-white',
+                  activeSwitch: 'bg-[#0891B2]',
+                },
+                {
+                  key: 'en_exh' as const,
+                  label: 'ลดความชื้น (EXHAUST)',
+                  sub: 'ดูดอากาศเมื่อความชื้นสูง',
+                  icon: Fan,
+                  activeCard: 'border-[#7C3AED]/60 bg-[#7C3AED]/12',
+                  activeIcon: 'bg-[#7C3AED] text-white',
+                  activePill: 'bg-[#7C3AED] text-white',
+                  activeSwitch: 'bg-[#7C3AED]',
+                },
+              ]).map((item) => {
+                const enabled = draft[item.key] !== 0;
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    role="switch"
+                    aria-checked={enabled}
+                    onClick={() => toggleAutoEnable(item.key)}
+                    className={cn(
+                      'flex w-full cursor-pointer items-center justify-between gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-all active:scale-[0.99]',
+                      enabled
+                        ? item.activeCard
+                        : 'border-[#334155] bg-[#0F172A]/80 opacity-80 hover:border-[#475569]',
+                    )}
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <div
+                        className={cn(
+                          'flex size-8 shrink-0 items-center justify-center rounded-lg transition-colors',
+                          enabled ? item.activeIcon : 'bg-[#1E293B] text-[#64748B]',
+                        )}
+                      >
+                        <Icon className="size-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className={cn('truncate text-xs font-extrabold', enabled ? 'text-[#F8FAFC]' : 'text-[#94A3B8]')}>
+                          {item.label}
+                        </p>
+                        <p className="truncate text-[10px] text-[#94A3B8]">
+                          {enabled ? item.sub : 'ปิดไว้ในโหมดอัตโนมัติ'}
+                        </p>
+                      </div>
+                    </div>
+
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        'relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors',
+                        enabled ? item.activeSwitch : 'bg-[#334155]',
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          'inline-block size-3.5 rounded-full bg-white shadow transition-transform',
+                          enabled ? 'translate-x-[18px]' : 'translate-x-[3px]',
+                        )}
+                      />
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           {/* Collapsible Remote Wi-Fi Change Section */}
@@ -499,6 +628,10 @@ export function SettingsModal({
                 t_hys: DEFAULT_DEVICE_CONFIG.t_hys,
                 h_set: DEFAULT_DEVICE_CONFIG.h_set,
                 h_hys: DEFAULT_DEVICE_CONFIG.h_hys,
+                en_heat: 1,
+                en_cool: 1,
+                en_hum: 1,
+                en_exh: 1,
               }));
               setIsDirty(true);
             }}

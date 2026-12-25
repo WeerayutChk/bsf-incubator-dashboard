@@ -587,6 +587,12 @@ export default function App() {
 
   const handleSaveDeviceCfg = (nextCfg: DeviceTuningConfig) => {
     setSettingsOpen(false);
+    const offList: string[] = [];
+    if (nextCfg.en_heat === 0) offList.push('HEAT');
+    if (nextCfg.en_cool === 0) offList.push('COOL');
+    if (nextCfg.en_hum === 0) offList.push('HUMID');
+    if (nextCfg.en_exh === 0) offList.push('EXHAUST');
+    const enNote = offList.length > 0 ? `, ปิด: ${offList.join('/')}` : '';
     handleRequestCommand(
       {
         type: 'set_cfg',
@@ -594,7 +600,7 @@ export default function App() {
           ...nextCfg,
         },
       },
-      `บันทึกตั้งค่า (T=${nextCfg.t_set.toFixed(1)}±${nextCfg.t_hys.toFixed(1)}°C, H=${nextCfg.h_set}±${nextCfg.h_hys}%)`,
+      `บันทึกตั้งค่า (T=${nextCfg.t_set.toFixed(1)}±${nextCfg.t_hys.toFixed(1)}°C, H=${nextCfg.h_set}±${nextCfg.h_hys}%${enNote})`,
     );
   };
 
@@ -729,7 +735,15 @@ export default function App() {
             valueColor={hColors.text}
             hoverBorderColor="#06B6D4"
             badgeLabel={exhaustOn ? 'EXHAUST: ON' : humidOn ? 'HUMID: ON' : 'HUMID: OFF'}
-            badgeSubLabel={exhaustOn ? 'กำลังดูดอากาศลดความชื้น' : humidOn ? 'กำลังพ่นหมอก' : 'ปิดพ่น/ดูด'}
+            badgeSubLabel={
+              exhaustOn
+                ? 'กำลังดูดอากาศลดความชื้น'
+                : humidOn
+                  ? 'กำลังพ่นหมอก'
+                  : deviceCfg?.en_hum === 0 && deviceCfg?.en_exh === 0
+                    ? 'ปิดควบคุมความชื้น (AUTO)'
+                    : 'ปิดพ่น/ดูด'
+            }
             badgeBg={exhaustOn ? '#7C3AED' : humidOn ? '#0891B2' : '#475569'}
             badgePulse={exhaustOn || humidOn}
             targetDisplay={`Set: ${Math.round(hSet)} % (±${Math.round(effectiveHumHys)})`}
@@ -748,6 +762,7 @@ export default function App() {
         <ActuatorStrip
           latest={latest}
           stats={stats}
+          deviceCfg={deviceCfg}
           deviceOnline={deviceOnline}
           isDemo={mode === 'demo'}
           pendingCmd={pendingCmd}

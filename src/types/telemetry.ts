@@ -61,6 +61,10 @@ export interface DeviceTuningConfig {
   hm_pc: number;
   hm_ph: number;
   hm_cf: number;
+  en_heat: number; // 1 = enabled in AUTO mode, 0 = disabled
+  en_cool: number;
+  en_hum: number;
+  en_exh: number;
 }
 
 export const DEFAULT_DEVICE_CONFIG: DeviceTuningConfig = {
@@ -81,6 +85,10 @@ export const DEFAULT_DEVICE_CONFIG: DeviceTuningConfig = {
   hm_pc: 180,
   hm_ph: 45,
   hm_cf: 25,
+  en_heat: 1,
+  en_cool: 1,
+  en_hum: 1,
+  en_exh: 1,
 };
 
 export interface WifiScanNetwork {
