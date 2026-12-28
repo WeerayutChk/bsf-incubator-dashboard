@@ -103,7 +103,7 @@ function sanitizeDeviceConfig(raw: Record<string, unknown>, base?: Partial<Devic
     return Number(v) ? 1 : 0;
   };
   return {
-    t_set: Number(clampNum(raw.t_set, d.t_set, 15, 48).toFixed(1)),
+    t_set: Number(clampNum(raw.t_set, d.t_set, 5, 48).toFixed(1)),
     t_hys: Number(clampNum(raw.t_hys, d.t_hys, 0.2, 3).toFixed(1)),
     h_set: Math.round(clampNum(raw.h_set, d.h_set, 20, 95)),
     h_hys: Math.round(clampNum(raw.h_hys, d.h_hys, 1, 15)),
