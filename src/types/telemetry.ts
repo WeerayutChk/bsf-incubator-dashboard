@@ -70,6 +70,15 @@ export interface DeviceTuningConfig {
   en_cool: number;
   en_hum: number;
   en_exh: number;
+  lrn_st?: number;  // 0=IDLE, 1=STG1(32C), 2=STG2(20C), 3=STG3(12C), 4=DONE, 5=CANCEL
+  lrn_pct?: number; // 0..100
+  lrn_obs?: number; // observed cycles in current stage
+  lrn_ok?: number;  // 1=calibrated coefficients saved in NVS
+  lrn_hk?: number;  // heat coast lead gain
+  lrn_ck?: number;  // cool pull coast lead gain
+  lrn_hr?: number;  // hum %RH/min per nozzle
+  lrn_c1?: number;  // cool band 1 (12-18C)
+  lrn_c2?: number;  // cool band 2 (18-25C)
 }
 
 export const DEFAULT_DEVICE_CONFIG: DeviceTuningConfig = {
@@ -120,13 +129,15 @@ export type RemoteCommand =
   | { type: 'scan_wifi' }
   | { type: 'ota_check' }
   | { type: 'ota_update' }
+  | { type: 'learn_start' }
+  | { type: 'learn_stop' }
   | { type: 'verify_pin' };
 
 export interface PendingCommand {
   id: number;
   ts: number;
   age_ms?: number;
-  type: 'set_run' | 'manual' | 'set_cfg' | 'set_wifi' | 'scan_wifi' | 'ota_check' | 'ota_update' | 'verify_pin';
+  type: 'set_run' | 'manual' | 'set_cfg' | 'set_wifi' | 'scan_wifi' | 'ota_check' | 'ota_update' | 'learn_start' | 'learn_stop' | 'verify_pin';
   target?: 'heat' | 'cool' | 'humid' | 'exhaust';
   value?: 0 | 1;
   cfg?: DeviceTuningConfig;

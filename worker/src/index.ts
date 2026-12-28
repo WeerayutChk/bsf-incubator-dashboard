@@ -52,6 +52,15 @@ export interface DeviceConfig {
   en_cool: number;
   en_hum: number;
   en_exh: number;
+  lrn_st?: number;
+  lrn_pct?: number;
+  lrn_obs?: number;
+  lrn_ok?: number;
+  lrn_hk?: number;
+  lrn_ck?: number;
+  lrn_hr?: number;
+  lrn_c1?: number;
+  lrn_c2?: number;
 }
 
 export interface WifiScanNet {
@@ -63,7 +72,7 @@ export interface WifiScanNet {
 export interface PendingCmd {
   id: number;
   ts: number;
-  type: 'set_run' | 'manual' | 'set_cfg' | 'set_wifi' | 'scan_wifi' | 'ota_check' | 'ota_update';
+  type: 'set_run' | 'manual' | 'set_cfg' | 'set_wifi' | 'scan_wifi' | 'ota_check' | 'ota_update' | 'learn_start' | 'learn_stop';
   target?: 'heat' | 'cool' | 'humid' | 'exhaust';
   value?: 0 | 1;
   cfg?: DeviceConfig;
@@ -128,6 +137,15 @@ function sanitizeDeviceConfig(raw: Record<string, unknown>, base?: Partial<Devic
     en_cool: toBit(raw.en_cool, d.en_cool),
     en_hum: toBit(raw.en_hum, d.en_hum),
     en_exh: toBit(raw.en_exh, d.en_exh),
+    lrn_st: raw.lrn_st !== undefined ? Number(raw.lrn_st) : base?.lrn_st,
+    lrn_pct: raw.lrn_pct !== undefined ? Number(raw.lrn_pct) : base?.lrn_pct,
+    lrn_obs: raw.lrn_obs !== undefined ? Number(raw.lrn_obs) : base?.lrn_obs,
+    lrn_ok: raw.lrn_ok !== undefined ? toBit(raw.lrn_ok, 0) : base?.lrn_ok,
+    lrn_hk: raw.lrn_hk !== undefined ? Number(raw.lrn_hk) : base?.lrn_hk,
+    lrn_ck: raw.lrn_ck !== undefined ? Number(raw.lrn_ck) : base?.lrn_ck,
+    lrn_hr: raw.lrn_hr !== undefined ? Number(raw.lrn_hr) : base?.lrn_hr,
+    lrn_c1: raw.lrn_c1 !== undefined ? Number(raw.lrn_c1) : base?.lrn_c1,
+    lrn_c2: raw.lrn_c2 !== undefined ? Number(raw.lrn_c2) : base?.lrn_c2,
   };
 }
 
@@ -506,6 +524,12 @@ export class IncubatorHub extends DurableObject<Env> {
         id: nowMs,
         ts: nowMs,
         type: 'scan_wifi',
+      };
+    } else if (type === 'learn_start' || type === 'learn_stop') {
+      cleanCmd = {
+        id: nowMs,
+        ts: nowMs,
+        type,
       };
     } else if (type === 'ota_check') {
       cleanCmd = {

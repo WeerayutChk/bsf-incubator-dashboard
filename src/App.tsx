@@ -656,6 +656,20 @@ export default function App() {
     );
   };
 
+  const handleLearnStart = () => {
+    handleRequestCommand(
+      { type: 'learn_start' },
+      'เริ่ม Learning Adjust: Temp/Humid (3 ช่วง: 32°C → 20°C → 12°C)',
+    );
+  };
+
+  const handleLearnStop = () => {
+    handleRequestCommand(
+      { type: 'learn_stop' },
+      'หยุด Learning Adjust และคืนค่าตั้งเดิม',
+    );
+  };
+
   useEffect(() => {
     if (deviceInfoOpen && !otaInfo && !otaChecking) {
       void handleCheckOta();
@@ -890,6 +904,8 @@ export default function App() {
         onChangeWifi={handleChangeWifi}
         onScanWifi={handleScanWifi}
         onOpenOta={() => setDeviceInfoOpen(true)}
+        onLearnStart={handleLearnStart}
+        onLearnStop={handleLearnStop}
       />
 
       <DeviceInfoModal

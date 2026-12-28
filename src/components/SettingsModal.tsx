@@ -39,6 +39,8 @@ interface SettingsModalProps {
   onChangeWifi: (ssid: string, pass: string) => void;
   onScanWifi: () => void;
   onOpenOta: () => void;
+  onLearnStart: () => void;
+  onLearnStop: () => void;
 }
 
 interface NumFieldProps {
@@ -196,6 +198,8 @@ export function SettingsModal({
   onChangeWifi,
   onScanWifi,
   onOpenOta,
+  onLearnStart,
+  onLearnStop,
 }: SettingsModalProps) {
   const [draft, setDraft] = useState<DeviceTuningConfig>(deviceCfg ?? DEFAULT_DEVICE_CONFIG);
   const [isDirty, setIsDirty] = useState(false);
@@ -692,6 +696,111 @@ export function SettingsModal({
               </div>
             )}
           </div>
+          {/* Learning Adjust: Temp / Humid Auto-Tune Wizard */}
+          {(() => {
+            const lrnSt = deviceCfg?.lrn_st ?? 0;
+            const lrnPct = Math.max(0, Math.min(100, Math.round(deviceCfg?.lrn_pct ?? 0)));
+            const lrnOk = deviceCfg?.lrn_ok === 1;
+            const lrnObs = deviceCfg?.lrn_obs ?? 0;
+            const isLearning = lrnSt >= 1 && lrnSt <= 3;
+            const isDone = lrnSt === 4;
+            const stageLabel =
+              lrnSt === 1
+                ? `ช่วง 1/3 · 32°C (${lrnObs}/2 รอบ)`
+                : lrnSt === 2
+                  ? `ช่วง 2/3 · 20°C (${lrnObs}/2 รอบ)`
+                  : lrnSt === 3
+                    ? `ช่วง 3/3 · 12°C (${lrnObs}/2 รอบ)`
+                    : isDone
+                      ? 'เสร็จสิ้น ✓ บันทึกสัมประสิทธิ์แล้ว'
+                      : lrnSt === 5
+                        ? 'ยกเลิกแล้ว — คืนค่าตั้งเดิม'
+                        : lrnOk
+                          ? 'ปรับเทียบแล้ว (พร้อมใช้งาน)'
+                          : 'ยังไม่เคยปรับเทียบอัตโนมัติ';
+            return (
+              <div
+                className={cn(
+                  'space-y-2.5 rounded-xl border p-3.5',
+                  isLearning
+                    ? 'border-[#0284C7]/60 bg-[#0284C7]/10'
+                    : isDone || lrnOk
+                      ? 'border-[#10B981]/50 bg-[#10B981]/10'
+                      : 'border-[#334155] bg-[#1E293B]/50',
+                )}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <RefreshCw
+                      className={cn(
+                        'size-4 shrink-0',
+                        isLearning
+                          ? 'animate-spin text-[#38BDF8]'
+                          : isDone || lrnOk
+                            ? 'text-[#34D399]'
+                            : 'text-[#2DD4BF]',
+                      )}
+                    />
+                    <div className="min-w-0">
+                      <p className="text-xs font-extrabold text-[#F8FAFC]">
+                        Learning Adjust: Temp / Humid
+                      </p>
+                      <p className="text-[11px] text-[#CBD5E1]">{stageLabel}</p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={saving || !deviceOnline}
+                    onClick={isLearning ? onLearnStop : onLearnStart}
+                    className={cn(
+                      'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-3 text-[11px] font-extrabold transition-colors disabled:opacity-50',
+                      isLearning
+                        ? 'bg-[#DC2626] text-white hover:bg-[#B91C1C]'
+                        : 'bg-[#0F766E] text-white hover:bg-[#115E59]',
+                    )}
+                  >
+                    {isLearning ? 'หยุด & คืนค่า' : isDone ? 'เรียนรู้ใหม่' : 'เริ่ม Learning'}
+                  </button>
+                </div>
+
+                {(isLearning || isDone || lrnPct > 0) && (
+                  <div className="space-y-1">
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-[#0B1120]">
+                      <div
+                        className={cn(
+                          'h-full rounded-full transition-all duration-300',
+                          isDone ? 'bg-[#10B981]' : 'bg-[#38BDF8]',
+                        )}
+                        style={{ width: `${isDone ? 100 : lrnPct}%` }}
+                      />
+                    </div>
+                    <div className="flex justify-between font-mono text-[10px] text-[#94A3B8]">
+                      <span>32°C → 20°C → 12°C</span>
+                      <span>{isDone ? '100%' : `${lrnPct}%`}</span>
+                    </div>
+                  </div>
+                )}
+
+                {deviceCfg?.lrn_hk !== undefined && (
+                  <div className="grid grid-cols-3 gap-1.5 rounded-lg border border-[#334155]/70 bg-[#0B1120]/70 px-2.5 py-1.5 text-center font-mono text-[10px] text-[#CBD5E1]">
+                    <div>
+                      <span className="text-[#64748B]">Heat K </span>
+                      <strong className="text-[#FBBF24]">{deviceCfg.lrn_hk.toFixed(2)}</strong>
+                    </div>
+                    <div>
+                      <span className="text-[#64748B]">Cool K </span>
+                      <strong className="text-[#38BDF8]">{(deviceCfg.lrn_ck ?? 0).toFixed(2)}</strong>
+                    </div>
+                    <div>
+                      <span className="text-[#64748B]">Hum </span>
+                      <strong className="text-[#2DD4BF]">{(deviceCfg.lrn_hr ?? 0).toFixed(1)}</strong>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
           <div className="flex items-center justify-between gap-2 rounded-xl border border-[#334155] bg-[#1E293B]/50 px-3.5 py-2.5">
             <div className="flex min-w-0 items-center gap-2">
               <Download className="size-4 shrink-0 text-[#38BDF8]" />
