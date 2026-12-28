@@ -107,6 +107,10 @@ function normalizeRow(raw: Record<string, unknown>): TelemetryPoint {
     cool: Boolean(Number(raw.cool ?? raw.Cool_On ?? 0)),
     humid: Boolean(Number(raw.humid ?? raw.Humid_On ?? 0)),
     exh: Boolean(Number(raw.exh ?? raw.Exhaust_On ?? 0)),
+    h_lvl: Number(raw.h_lvl ?? raw.Humid_Lvl ?? 0),
+    dt: raw.dt !== undefined && raw.dt !== null && raw.dt !== '' ? Number(raw.dt) : raw.dT_cpm !== undefined && raw.dT_cpm !== '' ? Number(raw.dT_cpm) : null,
+    dh: raw.dh !== undefined && raw.dh !== null && raw.dh !== '' ? Number(raw.dh) : raw.dH_rpm !== undefined && raw.dH_rpm !== '' ? Number(raw.dH_rpm) : null,
+    wait_s: Number(raw.wait_s ?? raw.Wait_s ?? 0),
     rssi: Number(raw.rssi ?? raw.RSSI_dBm ?? 0),
   };
 }

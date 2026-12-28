@@ -9,7 +9,7 @@ interface TelemetryLogTableProps {
   totalRows: number;
 }
 
-const STATE_FILTERS = ['ALL', 'HEAT_ON', 'HEAT_REST', 'COOL', 'IDLE', 'WAIT_HEAT', 'WAIT_COOL', 'PAUSED'] as const;
+const STATE_FILTERS = ['ALL', 'HEAT_ON', 'HEAT_REST', 'COOL', 'DEFROST', 'IDLE', 'WAIT_HEAT', 'WAIT_COOL', 'PAUSED'] as const;
 
 export function TelemetryLogTable({ rows, totalRows }: TelemetryLogTableProps) {
   const [stateFilter, setStateFilter] = useState<string>('ALL');
@@ -21,7 +21,7 @@ export function TelemetryLogTable({ rows, totalRows }: TelemetryLogTableProps) {
   }, [rows, stateFilter]);
 
   const handleExportCsv = () => {
-    const header = 'Timestamp,Uptime_s,FW,Temp_C,Hum_RH,Target_T,Target_H,State,Heat_On,Cool_On,Humid_On,RSSI_dBm';
+    const header = 'Timestamp,Uptime_s,FW,Temp_C,Hum_RH,Target_T,Target_H,State,Heat_On,Cool_On,Humid_On,RSSI_dBm,Exhaust_On,Humid_Lvl,dT_cpm,dH_rpm,Wait_s';
     const lines = rows.map((r) =>
       [
         r.ts,
@@ -36,6 +36,11 @@ export function TelemetryLogTable({ rows, totalRows }: TelemetryLogTableProps) {
         r.cool ? 1 : 0,
         r.humid ? 1 : 0,
         r.rssi,
+        r.exh ? 1 : 0,
+        r.h_lvl ?? 0,
+        r.dt ?? '',
+        r.dh ?? '',
+        r.wait_s ?? 0,
       ].join(','),
     );
     const blob = new Blob([[header, ...lines].join('\n')], { type: 'text/csv;charset=utf-8;' });
@@ -110,6 +115,8 @@ export function TelemetryLogTable({ rows, totalRows }: TelemetryLogTableProps) {
               <th className="px-3 py-2.5 text-center">Heat</th>
               <th className="px-3 py-2.5 text-center">Cool</th>
               <th className="px-3 py-2.5 text-center">Humid</th>
+              <th className="px-3 py-2.5 text-center">Exh</th>
+              <th className="px-3 py-2.5 text-center">Lvl</th>
               <th className="px-3 py-2.5 text-right">RSSI</th>
               <th className="px-3 py-2.5 text-right">FW</th>
             </tr>
@@ -117,7 +124,7 @@ export function TelemetryLogTable({ rows, totalRows }: TelemetryLogTableProps) {
           <tbody className="divide-y divide-[#1E293B] tabular-nums">
             {displayRows.length === 0 ? (
               <tr>
-                <td colSpan={10} className="px-4 py-8 text-center text-[#64748B]">
+                <td colSpan={12} className="px-4 py-8 text-center text-[#64748B]">
                   ไม่มีรายการข้อมูลสำหรับตัวกรองนี้
                 </td>
               </tr>
@@ -181,6 +188,17 @@ export function TelemetryLogTable({ rows, totalRows }: TelemetryLogTableProps) {
                           row.humid ? 'bg-[#06B6D4]' : 'bg-[#334155]',
                         )}
                       />
+                    </td>
+                    <td className="px-3 py-2 text-center">
+                      <span
+                        className={cn(
+                          'inline-block size-2.5 rounded-full',
+                          row.exh ? 'bg-[#7C3AED]' : 'bg-[#334155]',
+                        )}
+                      />
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2 text-center text-[#94A3B8]">
+                      {row.h_lvl ? `L${row.h_lvl}` : '-'}
                     </td>
                     <td className="whitespace-nowrap px-3 py-2 text-right text-[#CBD5E1]">{row.rssi} dBm</td>
                     <td className="whitespace-nowrap px-3 py-2 text-right text-[#64748B]">{row.fw}</td>

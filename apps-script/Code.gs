@@ -35,24 +35,38 @@ var PROP_CONTROL_PIN = 'CONTROL_PIN';
 var PROP_PENDING_CMD = 'PENDING_CMD_JSON';
 var PROP_LAST_ACK_ID = 'LAST_ACK_CMD_ID';
 
+var LOG_HEADERS = [
+  'Timestamp',
+  'Uptime_s',
+  'FW',
+  'Temp_C',
+  'Hum_RH',
+  'Target_T',
+  'Target_H',
+  'State',
+  'Heat_On',
+  'Cool_On',
+  'Humid_On',
+  'RSSI_dBm',
+  'Exhaust_On',
+  'Humid_Lvl',
+  'dT_cpm',
+  'dH_rpm',
+  'Wait_s',
+];
+
 function getLogSheet_() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sheet = ss.getSheetByName(SHEET_NAME) || ss.getSheets()[0];
   if (sheet.getLastRow() === 0) {
-    sheet.appendRow([
-      'Timestamp',
-      'Uptime_s',
-      'FW',
-      'Temp_C',
-      'Hum_RH',
-      'Target_T',
-      'Target_H',
-      'State',
-      'Heat_On',
-      'Cool_On',
-      'Humid_On',
-      'RSSI_dBm',
-    ]);
+    sheet.appendRow(LOG_HEADERS);
+  } else {
+    // Auto-add extended status headers (M1:Q1) for existing 12-column sheets without touching old rows
+    var extRange = sheet.getRange(1, 13, 1, 5);
+    var extVals = extRange.getValues()[0];
+    if (!extVals[0]) {
+      extRange.setValues([LOG_HEADERS.slice(12)]);
+    }
   }
   return sheet;
 }
@@ -214,11 +228,16 @@ function doPost(e) {
         Number(r.cool || 0),
         Number(r.humid || 0),
         Number(r.rssi || 0),
+        Number(r.exh || 0),
+        Number(r.h_lvl || 0),
+        r.dt !== undefined ? Number(r.dt) : '',
+        r.dh !== undefined ? Number(r.dh) : '',
+        r.wait_s !== undefined ? Number(r.wait_s) : '',
       ]);
     }
 
     var startRow = sheet.getLastRow() + 1;
-    sheet.getRange(startRow, 1, values.length, 12).setValues(values);
+    sheet.getRange(startRow, 1, values.length, 17).setValues(values);
     sheet.getRange(startRow, 1, values.length, 1).setNumberFormat('dd/MM/yyyy HH:mm:ss');
 
     return jsonOut_({ ok: true, added: values.length, pendingCmd: getPendingCmd_() });
@@ -280,7 +299,7 @@ function doGet(e) {
 
     // หากขอเฉพาะแถวล่าสุด
     if (action === 'latest') {
-      var latestArr = sheet.getRange(lastRow, 1, 1, 12).getValues()[0];
+      var latestArr = sheet.getRange(lastRow, 1, 1, 17).getValues()[0];
       return jsonOut_({
         ok: true,
         source: 'apps-script',
@@ -295,7 +314,7 @@ function doGet(e) {
     var maxScan = range === '7d' || range === 'all' ? 65000 : 12000;
     var startRow = Math.max(2, lastRow - maxScan + 1);
     var numRows = lastRow - startRow + 1;
-    var rawValues = sheet.getRange(startRow, 1, numRows, 12).getValues();
+    var rawValues = sheet.getRange(startRow, 1, numRows, 17).getValues();
 
     var nowMs = Date.now();
     var rangeMsMap = {
@@ -361,6 +380,11 @@ function mapRow_(r) {
     cool: Number(r[9] || 0) === 1 ? 1 : 0,
     humid: Number(r[10] || 0) === 1 ? 1 : 0,
     rssi: Number(r[11] || 0),
+    exh: Number(r[12] || 0) === 1 ? 1 : 0,
+    h_lvl: Number(r[13] || 0),
+    dt: r[14] !== '' && r[14] !== undefined && r[14] !== null ? Number(r[14]) : null,
+    dh: r[15] !== '' && r[15] !== undefined && r[15] !== null ? Number(r[15]) : null,
+    wait_s: r[16] !== '' && r[16] !== undefined && r[16] !== null ? Number(r[16]) : 0,
   };
 }
 

@@ -27,6 +27,10 @@ export interface TelemetryPoint {
   cool: boolean; // Cool_On (0/1)
   humid: boolean; // Humid_On (0/1)
   exh?: boolean; // Exhaust / Dehumidifying Fan (IO6 Active-HIGH, 0/1)
+  h_lvl?: number; // Atomizer nozzle level (0=off, 1=1 head, 2=3 heads, 3=5 heads)
+  dt?: number | null; // Temperature slope (°C/min)
+  dh?: number | null; // Humidity slope (%RH/min)
+  wait_s?: number; // Wait / Defrost countdown remaining (s)
   rssi: number; // RSSI_dBm
 }
 

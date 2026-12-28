@@ -23,6 +23,10 @@ export interface TelemetryState {
   cool: number;
   humid: number;
   exh: number;
+  h_lvl?: number;
+  dt?: number;
+  dh?: number;
+  wait_s?: number;
   rssi: number;
 }
 
@@ -179,6 +183,10 @@ function normalizeTelemetry(raw: Record<string, unknown>): TelemetryState {
     cool: raw.cool ? 1 : 0,
     humid: raw.humid ? 1 : 0,
     exh: raw.exh ? 1 : 0,
+    h_lvl: raw.h_lvl !== undefined ? Number(raw.h_lvl) : 0,
+    dt: raw.dt !== undefined && Number.isFinite(Number(raw.dt)) ? Number(raw.dt) : undefined,
+    dh: raw.dh !== undefined && Number.isFinite(Number(raw.dh)) ? Number(raw.dh) : undefined,
+    wait_s: raw.wait_s !== undefined && Number.isFinite(Number(raw.wait_s)) ? Number(raw.wait_s) : 0,
     rssi: Number(raw.rssi ?? 0),
   };
 }
