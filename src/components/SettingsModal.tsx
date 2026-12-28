@@ -10,11 +10,14 @@ import {
   Flame,
   Loader2,
   Lock,
+  Minus,
+  Plus,
   Power,
   RefreshCw,
   RotateCcw,
   Save,
   Settings,
+  SlidersHorizontal,
   Snowflake,
   Thermometer,
   Wifi,
@@ -23,6 +26,7 @@ import {
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import { DEFAULT_DEVICE_CONFIG, type DeviceTuningConfig, type WifiScanNetwork } from '../types/telemetry';
 import { cn } from '../lib/cn';
+import { NumberWheelPicker } from './NumberWheelPicker';
 
 interface SettingsModalProps {
   open: boolean;
@@ -48,91 +52,84 @@ interface NumFieldProps {
   min: number;
   max: number;
   step: number;
+  accent?: 'amber' | 'cyan';
   onChange: (val: number) => void;
+  onOpenPicker: () => void;
 }
 
-function NumField({ label, hint, unit, value, min, max, step, onChange }: NumFieldProps) {
-  const [text, setText] = useState(() => String(value));
-  const focusedRef = useRef(false);
+function NumField({
+  label,
+  hint,
+  unit,
+  value,
+  min,
+  max,
+  step,
+  accent = 'cyan',
+  onChange,
+  onOpenPicker,
+}: NumFieldProps) {
   const isInt = Number.isInteger(step);
   const decimals = isInt ? 0 : (String(step).split('.')[1]?.length ?? 1);
+  const clamp = (v: number) => Number(Math.max(min, Math.min(max, v)).toFixed(decimals));
+  const formatted = decimals > 0 ? value.toFixed(decimals) : String(Math.round(value));
 
-  useEffect(() => {
-    if (!focusedRef.current) {
-      setText(String(value));
-    }
-  }, [value]);
-
-  const commitText = (raw: string) => {
-    const trimmed = raw.trim();
-    if (trimmed === '' || trimmed === '-' || trimmed === '.') {
-      setText(String(value));
-      return;
-    }
-    const parsed = Number(trimmed);
-    if (!Number.isFinite(parsed)) {
-      setText(String(value));
-      return;
-    }
-    const clamped = Number(Math.max(min, Math.min(max, parsed)).toFixed(decimals));
-    if (clamped !== value) {
-      onChange(clamped);
-    }
-    setText(String(clamped));
-  };
-
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
-    e.preventDefault();
-    const base = Number.isFinite(Number(text)) && text.trim() !== '' ? Number(text) : value;
-    const next = base + (e.key === 'ArrowUp' ? step : -step);
-    const clamped = Number(Math.max(min, Math.min(max, next)).toFixed(decimals));
-    onChange(clamped);
-    setText(String(clamped));
-  };
-
-  const allowedPattern = isInt
-    ? min < 0
-      ? /^-?\d*$/
-      : /^\d*$/
-    : min < 0
-      ? /^-?\d*\.?\d*$/
-      : /^\d*\.?\d*$/;
+  const valueColor = accent === 'amber' ? 'text-[#FBBF24]' : 'text-[#38BDF8]';
+  const ringHover =
+    accent === 'amber'
+      ? 'hover:border-[#F59E0B]/60 focus-visible:ring-[#F59E0B]'
+      : 'hover:border-[#38BDF8]/60 focus-visible:ring-[#38BDF8]';
 
   return (
     <div className="rounded-xl border border-[#334155] bg-[#1E293B]/60 p-3">
       <div className="mb-1.5 flex items-baseline justify-between gap-2">
-        <label className="text-xs font-bold text-[#F8FAFC]">{label}</label>
+        <span className="text-xs font-bold text-[#F8FAFC]">{label}</span>
         <span className="font-mono text-[10px] text-[#64748B]">
           {min}–{max} {unit}
         </span>
       </div>
-      <div className="flex items-center gap-2">
-        <input
-          type="text"
-          inputMode={isInt ? 'numeric' : 'decimal'}
-          value={text}
-          onFocus={() => {
-            focusedRef.current = true;
-          }}
-          onChange={(e) => {
-            const raw = e.target.value;
-            if (!allowedPattern.test(raw)) return;
-            setText(raw);
-            if (raw === '' || raw === '-' || raw.endsWith('.')) return;
-            const v = Number(raw);
-            if (Number.isFinite(v)) onChange(v);
-          }}
-          onKeyDown={handleKeyDown}
-          onBlur={(e) => {
-            focusedRef.current = false;
-            commitText(e.target.value);
-          }}
-          className="w-full rounded-lg border border-[#334155] bg-[#020617] px-3 py-2 font-mono text-sm font-bold text-[#F8FAFC] tabular-nums focus:border-[#38BDF8] focus:outline-none focus:ring-1 focus:ring-[#38BDF8]"
-        />
-        <span className="shrink-0 font-mono text-xs font-semibold text-[#94A3B8]">{unit}</span>
+
+      <div className="flex items-center gap-1.5">
+        <button
+          type="button"
+          onClick={() => onChange(clamp(value - step))}
+          disabled={value <= min}
+          aria-label={`ลด${label}`}
+          className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg border border-[#334155] bg-[#0F172A] text-[#CBD5E1] transition-colors hover:bg-[#334155] hover:text-white active:scale-95 disabled:opacity-35"
+        >
+          <Minus className="size-4" />
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenPicker}
+          aria-label={`เลื่อนเลือก${label}`}
+          className={cn(
+            'flex h-10 min-w-0 flex-1 items-center justify-between gap-1.5 rounded-lg border border-[#334155] bg-[#020617] px-3 transition-all active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2',
+            ringHover,
+          )}
+        >
+          <span className="flex min-w-0 items-baseline gap-1">
+            <span className={cn('font-mono text-base font-extrabold tabular-nums', valueColor)}>
+              {formatted}
+            </span>
+            <span className="font-mono text-[11px] font-semibold text-[#94A3B8]">{unit}</span>
+          </span>
+          <SlidersHorizontal className="size-3.5 shrink-0 text-[#64748B]" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onChange(clamp(value + step))}
+          disabled={value >= max}
+          aria-label={`เพิ่ม${label}`}
+          className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg border border-[#334155] bg-[#0F172A] text-[#CBD5E1] transition-colors hover:bg-[#334155] hover:text-white active:scale-95 disabled:opacity-35"
+        >
+          <Plus className="size-4" />
+        </button>
       </div>
-      {hint && <p className="mt-1 text-[11px] leading-snug text-[#94A3B8]">{hint}</p>}
+
+      {hint && <p className="mt-1.5 text-[11px] leading-snug text-[#94A3B8]">{hint}</p>}
     </div>
   );
 }
@@ -154,6 +151,7 @@ export function SettingsModal({
 }: SettingsModalProps) {
   const [draft, setDraft] = useState<DeviceTuningConfig>(deviceCfg ?? DEFAULT_DEVICE_CONFIG);
   const [isDirty, setIsDirty] = useState(false);
+  const [pickerKey, setPickerKey] = useState<null | 't_set' | 't_hys' | 'h_set' | 'h_hys'>(null);
   const [wifiOpen, setWifiOpen] = useState(false);
   const [wifiSsid, setWifiSsid] = useState('');
   const [wifiPass, setWifiPass] = useState('');
@@ -169,6 +167,7 @@ export function SettingsModal({
     if (open && !wasOpenRef.current) {
       setDraft(deviceCfg ?? DEFAULT_DEVICE_CONFIG);
       setIsDirty(false);
+      setPickerKey(null);
       setWifiSsid('');
       setWifiPass('');
       setShowWifiPass(false);
@@ -296,7 +295,7 @@ export function SettingsModal({
         >
           <div className="flex items-center gap-2 rounded-xl border border-[#10B981]/30 bg-[#10B981]/10 px-3 py-2 text-xs text-[#A7F3D0]">
             <Thermometer className="size-4 shrink-0 text-[#34D399]" />
-            <span>กำหนดค่าเป้าหมายและกรอบยอมรับได้ (±Hys) ของอุณหภูมิและความชื้น</span>
+            <span>แตะที่ตัวเลขเพื่อเปิดวงล้อเลื่อนขึ้น–ลง หรือกด − / + เพื่อปรับค่าได้ทันที</span>
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -304,41 +303,49 @@ export function SettingsModal({
               label="อุณหภูมิเป้าหมาย"
               hint="ค่ากลางที่ต้องการควบคุมภายในตู้"
               unit="°C"
+              accent="amber"
               value={draft.t_set}
               min={5}
               max={48}
               step={0.1}
               onChange={(v) => update('t_set', v)}
+              onOpenPicker={() => setPickerKey('t_set')}
             />
             <NumField
               label="กรอบอุณหภูมิ (±Hys)"
               hint="ช่วงที่ยอมรับได้รอบเป้าหมาย"
               unit="°C"
+              accent="amber"
               value={draft.t_hys}
               min={0.2}
               max={3}
               step={0.1}
               onChange={(v) => update('t_hys', v)}
+              onOpenPicker={() => setPickerKey('t_hys')}
             />
             <NumField
               label="ความชื้นเป้าหมาย"
               hint="ค่าความชื้นสัมพัทธ์ที่ต้องการ"
               unit="%RH"
+              accent="cyan"
               value={draft.h_set}
               min={20}
               max={95}
               step={1}
               onChange={(v) => update('h_set', v)}
+              onOpenPicker={() => setPickerKey('h_set')}
             />
             <NumField
               label="กรอบความชื้น (±Hys)"
               hint="ช่วงที่ยอมรับได้รอบเป้าหมายความชื้น"
               unit="%RH"
+              accent="cyan"
               value={draft.h_hys}
               min={1}
               max={15}
               step={1}
               onChange={(v) => update('h_hys', v)}
+              onOpenPicker={() => setPickerKey('h_hys')}
             />
           </div>
 
@@ -684,6 +691,37 @@ export function SettingsModal({
           </div>
         </div>
       </div>
+
+      {pickerKey && (() => {
+        const meta: Record<
+          't_set' | 't_hys' | 'h_set' | 'h_hys',
+          { label: string; hint: string; unit: string; min: number; max: number; step: number; accent: 'amber' | 'cyan' }
+        > = {
+          t_set: { label: 'อุณหภูมิเป้าหมาย', hint: 'ค่ากลางที่ต้องการควบคุมภายในตู้', unit: '°C', min: 5, max: 48, step: 0.1, accent: 'amber' },
+          t_hys: { label: 'กรอบอุณหภูมิ (±Hys)', hint: 'ช่วงที่ยอมรับได้รอบเป้าหมาย', unit: '°C', min: 0.2, max: 3, step: 0.1, accent: 'amber' },
+          h_set: { label: 'ความชื้นเป้าหมาย', hint: 'ค่าความชื้นสัมพัทธ์ที่ต้องการ', unit: '%RH', min: 20, max: 95, step: 1, accent: 'cyan' },
+          h_hys: { label: 'กรอบความชื้น (±Hys)', hint: 'ช่วงที่ยอมรับได้รอบเป้าหมายความชื้น', unit: '%RH', min: 1, max: 15, step: 1, accent: 'cyan' },
+        };
+        const m = meta[pickerKey];
+        return (
+          <NumberWheelPicker
+            open={true}
+            label={m.label}
+            hint={m.hint}
+            unit={m.unit}
+            value={draft[pickerKey]}
+            min={m.min}
+            max={m.max}
+            step={m.step}
+            accent={m.accent}
+            onClose={() => setPickerKey(null)}
+            onConfirm={(v) => {
+              update(pickerKey, v);
+              setPickerKey(null);
+            }}
+          />
+        );
+      })()}
     </div>
   );
 }
