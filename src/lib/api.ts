@@ -117,12 +117,14 @@ export async function fetchTelemetry(
   limit = 400,
   signal?: AbortSignal,
 ): Promise<TelemetryResponse> {
+  // Apps Script supports 1h/6h/24h/7d; fetch 1h for 15m and slice client-side for full 10s resolution
+  const upstreamRange = range === '15m' ? '1h' : range;
   const endpoint = config.useEdgeProxy
-    ? `/api/telemetry?range=${encodeURIComponent(range)}&limit=${limit}`
+    ? `/api/telemetry?range=${encodeURIComponent(upstreamRange)}&limit=${limit}`
     : (() => {
         const u = new URL(config.appsScriptUrl);
         u.searchParams.set('action', 'data');
-        u.searchParams.set('range', range);
+        u.searchParams.set('range', upstreamRange);
         u.searchParams.set('limit', String(limit));
         u.searchParams.set('_', String(Date.now()));
         return u.toString();
@@ -171,17 +173,27 @@ export async function fetchTelemetry(
   }
 
   const rawRows = Array.isArray(json.rows) ? (json.rows as Record<string, unknown>[]) : [];
-  const rows = rawRows.map(normalizeRow);
+  let rows = rawRows.map(normalizeRow);
   const latest = json.latest
     ? normalizeRow(json.latest as Record<string, unknown>)
     : rows.length > 0
       ? rows[rows.length - 1]
       : null;
 
+  if (range === '15m' && rows.length > 0) {
+    const refMs = latest ? new Date(latest.ts).getTime() : Date.now();
+    const cutoffMs = (Number.isFinite(refMs) ? refMs : Date.now()) - 15 * 60 * 1000;
+    const sliced = rows.filter((r) => {
+      const ms = new Date(r.ts).getTime();
+      return Number.isFinite(ms) && ms >= cutoffMs;
+    });
+    if (sliced.length > 0) rows = sliced;
+  }
+
   return {
     ok: true,
     source: String(json.source || (config.useEdgeProxy ? 'cloudflare-proxy' : 'apps-script')),
-    range: (json.range as TimeRange) || range,
+    range,
     totalRows: Number(json.totalRows ?? rows.length),
     returnedRows: Number(json.returnedRows ?? rows.length),
     latest,

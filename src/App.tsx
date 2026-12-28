@@ -45,10 +45,19 @@ import type {
 
 const SHEET_URL = 'https://docs.google.com/spreadsheets/d/1e8HxbORsqzO6D2Q5c2klPxrFSKYKM7Bogkzkj6dAGkA/edit';
 const RANGE_MS: Record<TimeRange, number> = {
+  '15m': 15 * 60 * 1000,
   '1h': 60 * 60 * 1000,
   '6h': 6 * 60 * 60 * 1000,
   '24h': 24 * 60 * 60 * 1000,
   '7d': 7 * 24 * 60 * 60 * 1000,
+};
+
+const RANGE_LIMIT: Record<TimeRange, number> = {
+  '15m': 400,
+  '1h': 400,
+  '6h': 1200,
+  '24h': 1500,
+  '7d': 2000,
 };
 
 function rowTimeMs(r: TelemetryPoint): number {
@@ -157,7 +166,8 @@ export default function App() {
       setIsFetching(true);
 
       try {
-        const res = await fetchTelemetry(cfg, targetRange, 400, ctrl.signal);
+        const fetchLimit = RANGE_LIMIT[targetRange] ?? 400;
+        const res = await fetchTelemetry(cfg, targetRange, fetchLimit, ctrl.signal);
         if (abortRef.current !== ctrl) return;
         setData((prev) => {
           const prevIsReal = Boolean(prev && prev.source !== 'demo-preview');
@@ -185,7 +195,7 @@ export default function App() {
             res.rows,
             mergedLatest ? [...newerLiveRows, mergedLatest] : newerLiveRows,
             targetRange,
-            500,
+            fetchLimit + 100,
           );
 
           return {

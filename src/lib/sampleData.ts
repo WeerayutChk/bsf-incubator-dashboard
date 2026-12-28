@@ -9,10 +9,11 @@ import { computeStats } from './theme';
 export function buildDemoResponse(range: TimeRange): TelemetryResponse {
   const now = Date.now();
   const rangeConfig: Record<TimeRange, { durationMs: number; points: number }> = {
-    '1h': { durationMs: 3600_000, points: 90 },
-    '6h': { durationMs: 6 * 3600_000, points: 120 },
-    '24h': { durationMs: 24 * 3600_000, points: 144 },
-    '7d': { durationMs: 7 * 24 * 3600_000, points: 168 },
+    '15m': { durationMs: 15 * 60_000, points: 90 },
+    '1h': { durationMs: 3600_000, points: 120 },
+    '6h': { durationMs: 6 * 3600_000, points: 180 },
+    '24h': { durationMs: 24 * 3600_000, points: 240 },
+    '7d': { durationMs: 7 * 24 * 3600_000, points: 280 },
   };
 
   const { durationMs, points } = rangeConfig[range];

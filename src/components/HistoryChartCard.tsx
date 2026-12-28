@@ -1,8 +1,9 @@
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Area,
   CartesianGrid,
+  ComposedChart,
   Line,
-  LineChart,
   ReferenceLine,
   ResponsiveContainer,
   Tooltip,
@@ -26,10 +27,19 @@ interface HistoryChartCardProps {
 
 interface ChartDatum {
   ts: string;
+  endTs: string;
   label: string;
   temp: number | null;
+  tempMin: number | null;
+  tempMax: number | null;
+  tempRange: [number, number] | null;
   hum: number | null;
+  humMin: number | null;
+  humMax: number | null;
+  humRange: [number, number] | null;
+  count: number;
   st: string;
+  isBucketed: boolean;
 }
 
 const MODE_BUTTONS: { id: ChartMode; label: string; activeClass: string }[] = [
@@ -38,12 +48,154 @@ const MODE_BUTTONS: { id: ChartMode; label: string; activeClass: string }[] = [
   { id: 'both', label: 'BOTH', activeClass: 'bg-[#10B981] text-white' },
 ];
 
-const RANGE_BUTTONS: { id: TimeRange; label: string }[] = [
-  { id: '1h', label: '1H' },
-  { id: '6h', label: '6H' },
-  { id: '24h', label: '24H' },
-  { id: '7d', label: '7D' },
+const RANGE_BUTTONS: { id: TimeRange; label: string; bucketMs: number; resLabel: string }[] = [
+  { id: '15m', label: '15M', bucketMs: 0, resLabel: '10s' },
+  { id: '1h', label: '1H', bucketMs: 60_000, resLabel: '1m' },
+  { id: '6h', label: '6H', bucketMs: 5 * 60_000, resLabel: '5m' },
+  { id: '24h', label: '24H', bucketMs: 15 * 60_000, resLabel: '15m' },
+  { id: '7d', label: '7D', bucketMs: 2 * 60 * 60_000, resLabel: '2h' },
 ];
+
+const RANGE_META_MAP = Object.fromEntries(RANGE_BUTTONS.map((r) => [r.id, r])) as Record<
+  TimeRange,
+  (typeof RANGE_BUTTONS)[number]
+>;
+
+/**
+ * Clock-aligned TradingView-style timeframe aggregation:
+ * - 15M: raw 10s resolution (zoomed-in detail)
+ * - 1H / 6H / 24H / 7D: merges readings into smooth avg curve + [min, max] volatility band
+ */
+function aggregateRows(rows: TelemetryPoint[], range: TimeRange, includeDate: boolean): ChartDatum[] {
+  const bucketMs = RANGE_META_MAP[range]?.bucketMs ?? 0;
+
+  if (bucketMs <= 0) {
+    return rows.map((r) => {
+      const tOk = isValidTemp(r.t);
+      const hOk = isValidHum(r.h);
+      const tVal = tOk ? Number(r.t.toFixed(2)) : null;
+      const hVal = hOk ? Number(r.h.toFixed(2)) : null;
+      return {
+        ts: r.ts,
+        endTs: r.ts,
+        label: formatThaiTime(r.ts, includeDate),
+        temp: tVal,
+        tempMin: tVal,
+        tempMax: tVal,
+        tempRange: null,
+        hum: hVal,
+        humMin: hVal,
+        humMax: hVal,
+        humRange: null,
+        count: 1,
+        st: r.st,
+        isBucketed: false,
+      };
+    });
+  }
+
+  const buckets = new Map<
+    number,
+    {
+      tSum: number;
+      tMin: number;
+      tMax: number;
+      tCnt: number;
+      hSum: number;
+      hMin: number;
+      hMax: number;
+      hCnt: number;
+      count: number;
+      stCount: Map<string, number>;
+      lastSt: string;
+      firstMs: number;
+      lastMs: number;
+    }
+  >();
+
+  for (const r of rows) {
+    const ms = new Date(r.ts).getTime();
+    if (!Number.isFinite(ms)) continue;
+    const key = Math.floor(ms / bucketMs) * bucketMs;
+    let b = buckets.get(key);
+    if (!b) {
+      b = {
+        tSum: 0,
+        tMin: Infinity,
+        tMax: -Infinity,
+        tCnt: 0,
+        hSum: 0,
+        hMin: Infinity,
+        hMax: -Infinity,
+        hCnt: 0,
+        count: 0,
+        stCount: new Map(),
+        lastSt: r.st,
+        firstMs: ms,
+        lastMs: ms,
+      };
+      buckets.set(key, b);
+    }
+    b.count += 1;
+    b.lastSt = r.st;
+    b.stCount.set(r.st, (b.stCount.get(r.st) ?? 0) + 1);
+    if (ms < b.firstMs) b.firstMs = ms;
+    if (ms > b.lastMs) b.lastMs = ms;
+
+    if (isValidTemp(r.t)) {
+      b.tSum += r.t;
+      b.tCnt += 1;
+      if (r.t < b.tMin) b.tMin = r.t;
+      if (r.t > b.tMax) b.tMax = r.t;
+    }
+    if (isValidHum(r.h)) {
+      b.hSum += r.h;
+      b.hCnt += 1;
+      if (r.h < b.hMin) b.hMin = r.h;
+      if (r.h > b.hMax) b.hMax = r.h;
+    }
+  }
+
+  const keys = Array.from(buckets.keys()).sort((a, b) => a - b);
+  return keys.map((k) => {
+    const b = buckets.get(k)!;
+    const tsIso = new Date(k).toISOString();
+    const endIso = new Date(Math.max(b.lastMs, k + bucketMs - 1000)).toISOString();
+    const tAvg = b.tCnt > 0 ? Number((b.tSum / b.tCnt).toFixed(2)) : null;
+    const hAvg = b.hCnt > 0 ? Number((b.hSum / b.hCnt).toFixed(2)) : null;
+    const tMin = b.tCnt > 0 ? Number(b.tMin.toFixed(2)) : null;
+    const tMax = b.tCnt > 0 ? Number(b.tMax.toFixed(2)) : null;
+    const hMin = b.hCnt > 0 ? Number(b.hMin.toFixed(2)) : null;
+    const hMax = b.hCnt > 0 ? Number(b.hMax.toFixed(2)) : null;
+
+    // Dominant state inside the bucket (or latest if tied)
+    let domSt = b.lastSt;
+    let bestC = 0;
+    for (const [st, c] of b.stCount.entries()) {
+      if (c > bestC) {
+        bestC = c;
+        domSt = st;
+      }
+    }
+
+    return {
+      ts: tsIso,
+      endTs: endIso,
+      label: formatThaiTime(tsIso, includeDate),
+      temp: tAvg,
+      tempMin: tMin,
+      tempMax: tMax,
+      tempRange: tMin !== null && tMax !== null && tMax > tMin ? [tMin, tMax] : null,
+      hum: hAvg,
+      humMin: hMin,
+      humMax: hMax,
+      humRange: hMin !== null && hMax !== null && hMax > hMin ? [hMin, hMax] : null,
+      count: b.count,
+      st: domSt,
+      isBucketed: true,
+    };
+  });
+}
 
 interface RefLabelProps {
   viewBox?: { x?: number; y?: number; width?: number; height?: number };
@@ -166,32 +318,55 @@ function CustomTooltip({
 }) {
   if (!active || !payload || payload.length === 0) return null;
   const d = payload[0].payload;
+  const headerTime = d.isBucketed && d.count > 1
+    ? `${formatThaiDateTime(d.ts)} – ${formatThaiTime(d.endTs, false)}`
+    : formatThaiDateTime(d.ts);
+
   return (
     <div className="rounded-xl border border-[#334155] bg-[#0F172A]/95 px-3 py-2.5 shadow-xl backdrop-blur-md">
-      <p className="mb-1.5 font-mono text-[11px] font-medium text-[#94A3B8]">
-        {formatThaiDateTime(d.ts)}
-      </p>
-      <div className="space-y-1 text-xs">
+      <div className="mb-1.5 flex items-center justify-between gap-3">
+        <p className="font-mono text-[11px] font-medium text-[#94A3B8]">{headerTime}</p>
+        {d.isBucketed && (
+          <span className="rounded bg-[#1E293B] px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-[#CBD5E1]">
+            n={d.count}
+          </span>
+        )}
+      </div>
+      <div className="space-y-1.5 text-xs">
         {d.temp !== null && (
-          <div className="flex items-center justify-between gap-4">
-            <span className="inline-flex items-center gap-1.5 text-[#CBD5E1]">
-              <span className="size-2 rounded-full bg-[#F59E0B]" />
-              Temp
-            </span>
-            <span className="font-mono font-bold text-[#F59E0B] tabular-nums">
-              {d.temp.toFixed(2)} °C
-            </span>
+          <div className="space-y-0.5">
+            <div className="flex items-center justify-between gap-4">
+              <span className="inline-flex items-center gap-1.5 text-[#CBD5E1]">
+                <span className="size-2 rounded-full bg-[#F59E0B]" />
+                {d.isBucketed && d.count > 1 ? 'Temp (AVG)' : 'Temp'}
+              </span>
+              <span className="font-mono font-bold text-[#F59E0B] tabular-nums">
+                {d.temp.toFixed(2)} °C
+              </span>
+            </div>
+            {d.isBucketed && d.count > 1 && d.tempMin !== null && d.tempMax !== null && (
+              <p className="pl-3.5 font-mono text-[10px] text-[#94A3B8] tabular-nums">
+                Range {d.tempMin.toFixed(1)} – {d.tempMax.toFixed(1)} °C
+              </p>
+            )}
           </div>
         )}
         {d.hum !== null && (
-          <div className="flex items-center justify-between gap-4">
-            <span className="inline-flex items-center gap-1.5 text-[#CBD5E1]">
-              <span className="size-2 rounded-full bg-[#06B6D4]" />
-              Hum
-            </span>
-            <span className="font-mono font-bold text-[#38BDF8] tabular-nums">
-              {d.hum.toFixed(2)} %RH
-            </span>
+          <div className="space-y-0.5">
+            <div className="flex items-center justify-between gap-4">
+              <span className="inline-flex items-center gap-1.5 text-[#CBD5E1]">
+                <span className="size-2 rounded-full bg-[#06B6D4]" />
+                {d.isBucketed && d.count > 1 ? 'Hum (AVG)' : 'Hum'}
+              </span>
+              <span className="font-mono font-bold text-[#38BDF8] tabular-nums">
+                {d.hum.toFixed(2)} %RH
+              </span>
+            </div>
+            {d.isBucketed && d.count > 1 && d.humMin !== null && d.humMax !== null && (
+              <p className="pl-3.5 font-mono text-[10px] text-[#94A3B8] tabular-nums">
+                Range {d.humMin.toFixed(0)} – {d.humMax.toFixed(0)} %RH
+              </p>
+            )}
           </div>
         )}
         <div className="mt-1 flex items-center justify-between gap-4 border-t border-[#334155] pt-1">
@@ -203,15 +378,9 @@ function CustomTooltip({
   );
 }
 
-/**
- * Matches ESP32 History Screen (build_graph_screen in ui_manager.h):
- * - Header: HISTORY + TEMP (#F59E0B) / HUM (#0891B2) / BOTH (#10B981)
- * - Plot: #0B1120 inner bg, #263449 grid, #F59E0B temp line, #06B6D4 hum line, #64748B ref line
- * - Stats Strip: NOW | SET | MIN | AVG | MAX
- * - Range selector: 1H / 6H / 24H / 7D (#0284C7 active)
- */
 const TEMP_ACTIVE_DOT = { r: 4.5, fill: '#F59E0B', stroke: '#FFFFFF', strokeWidth: 1.5 };
 const HUM_ACTIVE_DOT = { r: 4.5, fill: '#06B6D4', stroke: '#FFFFFF', strokeWidth: 1.5 };
+const CROSSHAIR_CURSOR = { stroke: '#64748B', strokeWidth: 1, strokeDasharray: '4 4' };
 
 export const HistoryChartCard = memo(function HistoryChartCard({
   rows,
@@ -226,6 +395,8 @@ export const HistoryChartCard = memo(function HistoryChartCard({
   const showT = mode === 'temp' || mode === 'both';
   const showH = mode === 'hum' || mode === 'both';
   const includeDate = range === '24h' || range === '7d';
+  const rangeMeta = RANGE_META_MAP[range] ?? RANGE_META_MAP['1h'];
+  const isAggregated = rangeMeta.bucketMs > 0;
 
   const [isMobile, setIsMobile] = useState(() =>
     typeof window !== 'undefined' ? window.matchMedia('(max-width: 639px)').matches : false,
@@ -238,30 +409,21 @@ export const HistoryChartCard = memo(function HistoryChartCard({
     return () => mq.removeEventListener('change', onChange);
   }, []);
 
-  const data = useMemo<ChartDatum[]>(() => {
-    return rows.map((r) => ({
-      ts: r.ts,
-      label: formatThaiTime(r.ts, includeDate),
-      temp: isValidTemp(r.t) ? Number(r.t.toFixed(2)) : null,
-      hum: isValidHum(r.h) ? Number(r.h.toFixed(2)) : null,
-      st: r.st,
-    }));
-  }, [rows, includeDate]);
+  const data = useMemo<ChartDatum[]>(() => aggregateRows(rows, range, includeDate), [rows, range, includeDate]);
 
   const tSet = latest?.t_set ?? 28;
   const hSet = latest?.h_set ?? 60;
 
-  // Auto-scale Y axes using same padding algorithm as ui_manager.h
   const tDomain = useMemo<[number, number]>(() => {
-    if (stats.validCount === 0) return [15, 45];
+    if (stats.validCount === 0) return [5, 45];
     const mn = Math.min(stats.tMin, tSet);
     const mx = Math.max(stats.tMax, tSet);
-    const pad = Math.max(1.5, (mx - mn) * 0.15);
+    const pad = Math.max(1.2, (mx - mn) * 0.14);
     let lo = Math.floor((mn - pad) * 10) / 10;
     let hi = Math.ceil((mx + pad) * 10) / 10;
-    if (hi - lo < 4) {
-      lo -= 2;
-      hi += 2;
+    if (hi - lo < 3) {
+      lo -= 1.5;
+      hi += 1.5;
     }
     return [Number(lo.toFixed(1)), Number(hi.toFixed(1))];
   }, [stats.validCount, stats.tMin, stats.tMax, tSet]);
@@ -270,7 +432,7 @@ export const HistoryChartCard = memo(function HistoryChartCard({
     if (stats.validCount === 0) return [0, 100];
     const mn = Math.min(stats.hMin, hSet);
     const mx = Math.max(stats.hMax, hSet);
-    const pad = Math.max(5, (mx - mn) * 0.15);
+    const pad = Math.max(4, (mx - mn) * 0.14);
     let lo = Math.max(0, Math.floor(mn - pad));
     let hi = Math.min(100, Math.ceil(mx + pad));
     if (hi - lo < 10) {
@@ -321,7 +483,6 @@ export const HistoryChartCard = memo(function HistoryChartCard({
   const curTemp = latest && isValidTemp(latest.t) ? latest.t : stats.tAvg;
   const curHum = latest && isValidHum(latest.h) ? latest.h : stats.hAvg;
 
-  // Compute gentle anti-overlap vertical offsets for right-side live badges & left-side SET pills
   const { tempLiveDy, humLiveDy, tempSetDy, humSetDy } = useMemo(() => {
     const plotH = isMobile ? 248 : 262;
     const minLiveGap = isMobile ? 20 : 24;
@@ -355,14 +516,17 @@ export const HistoryChartCard = memo(function HistoryChartCard({
       aria-label="กราฟประวัติอุณหภูมิและความชื้น"
       className="flex flex-col gap-2 rounded-2xl border border-[#334155] bg-[#1E293B] px-1.5 py-2.5 shadow-lg shadow-black/25 sm:gap-3 sm:p-5"
     >
-      {/* Header Row: Title + TEMP / HUM / BOTH buttons */}
+      {/* Header Row: Title + Resolution Pill + TEMP / HUM / BOTH buttons */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-1 sm:px-0">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2">
           <h2 className="text-xs font-extrabold tracking-wider text-[#F8FAFC] sm:text-base">
             HISTORY
           </h2>
-          <span className="rounded-md border border-[#334155] bg-[#0F172A] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#94A3B8] tabular-nums sm:px-2 sm:text-[11px]">
-            {rows.length} pts
+          <span className="rounded-md border border-[#0284C7]/40 bg-[#0284C7]/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#7DD3FC] tabular-nums sm:px-2 sm:text-[11px]">
+            {rangeMeta.label} · {rangeMeta.resLabel}
+          </span>
+          <span className="hidden rounded-md border border-[#334155] bg-[#0F172A] px-2 py-0.5 font-mono text-[11px] font-medium text-[#94A3B8] tabular-nums sm:inline-block">
+            {isAggregated ? `${rows.length} → ${data.length} bars` : `${data.length} raw pts`}
           </span>
         </div>
 
@@ -389,7 +553,7 @@ export const HistoryChartCard = memo(function HistoryChartCard({
         </div>
       </div>
 
-      {/* Inner Plot Container (#0B1120 matches ESP32 chart_hist) */}
+      {/* Inner Plot Container (#0B1120 TradingView-style dark canvas) */}
       <div className="relative h-[285px] w-full rounded-xl border border-[#334155] bg-[#0B1120] p-0.5 sm:h-[310px] sm:p-3 lg:h-[340px]">
         {loading && rows.length === 0 ? (
           <div className="flex h-full items-center justify-center">
@@ -398,7 +562,7 @@ export const HistoryChartCard = memo(function HistoryChartCard({
         ) : data.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center gap-1 text-center">
             <p className="text-sm font-semibold text-[#64748B]">
-              ไม่พบข้อมูลในช่วงเวลา {range.toUpperCase()}
+              ไม่พบข้อมูลในช่วงเวลา {rangeMeta.label}
             </p>
             <p className="text-xs text-[#475569]">
               ลองเลือกช่วงเวลา 24H หรือ 7D
@@ -406,11 +570,22 @@ export const HistoryChartCard = memo(function HistoryChartCard({
           </div>
         ) : (
           <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={data} margin={chartMargin}>
-              <CartesianGrid stroke="#263449" strokeDasharray="3 3" vertical={true} horizontal={true} />
+            <ComposedChart data={data} margin={chartMargin}>
+              <defs>
+                <linearGradient id="tvTempAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#F59E0B" stopOpacity={0.28} />
+                  <stop offset="100%" stopColor="#F59E0B" stopOpacity={0.01} />
+                </linearGradient>
+                <linearGradient id="tvHumAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#06B6D4" stopOpacity={0.25} />
+                  <stop offset="100%" stopColor="#06B6D4" stopOpacity={0.01} />
+                </linearGradient>
+              </defs>
+
+              <CartesianGrid stroke="#1E293B" strokeDasharray="3 3" vertical={true} horizontal={true} />
               <XAxis
                 dataKey="label"
-                stroke="#475569"
+                stroke="#334155"
                 tick={{
                   fill: '#CBD5E1',
                   fontSize: isMobile ? 9 : 11,
@@ -418,14 +593,14 @@ export const HistoryChartCard = memo(function HistoryChartCard({
                   dy: isMobile ? 3 : 6,
                 }}
                 height={isMobile ? 20 : 28}
-                minTickGap={isMobile ? 34 : 42}
+                minTickGap={isMobile ? 36 : 44}
                 tickLine={false}
               />
               {showT && (
                 <YAxis
                   yAxisId="temp"
                   domain={tDomain}
-                  tickCount={4}
+                  tickCount={5}
                   stroke="#F59E0B"
                   tick={{
                     fill: '#F59E0B',
@@ -442,7 +617,7 @@ export const HistoryChartCard = memo(function HistoryChartCard({
                   yAxisId="hum"
                   orientation="right"
                   domain={hDomain}
-                  tickCount={4}
+                  tickCount={5}
                   stroke="#38BDF8"
                   tick={{
                     fill: '#38BDF8',
@@ -454,17 +629,17 @@ export const HistoryChartCard = memo(function HistoryChartCard({
                   tickLine={false}
                 />
               )}
-              <Tooltip content={<CustomTooltip />} />
+              <Tooltip content={<CustomTooltip />} cursor={CROSSHAIR_CURSOR} />
 
-              {/* Target & live horizontal dashed lines (drawn BEHIND data curves) */}
+              {/* Target & live horizontal dashed lines */}
               {showT && (
                 <ReferenceLine
                   yAxisId="temp"
                   y={tSet}
                   stroke="#F59E0B"
-                  strokeOpacity={mode === 'both' ? 0.55 : 0.75}
+                  strokeOpacity={mode === 'both' ? 0.5 : 0.72}
                   strokeDasharray="6 4"
-                  strokeWidth={1.3}
+                  strokeWidth={1.2}
                 />
               )}
               {showH && (
@@ -472,9 +647,9 @@ export const HistoryChartCard = memo(function HistoryChartCard({
                   yAxisId="hum"
                   y={hSet}
                   stroke="#06B6D4"
-                  strokeOpacity={mode === 'both' ? 0.55 : 0.75}
+                  strokeOpacity={mode === 'both' ? 0.5 : 0.72}
                   strokeDasharray="6 4"
-                  strokeWidth={1.3}
+                  strokeWidth={1.2}
                 />
               )}
               {showT && stats.validCount > 0 && (
@@ -482,7 +657,7 @@ export const HistoryChartCard = memo(function HistoryChartCard({
                   yAxisId="temp"
                   y={curTemp}
                   stroke="#F59E0B"
-                  strokeOpacity={0.5}
+                  strokeOpacity={0.48}
                   strokeDasharray="2 3"
                   strokeWidth={1.1}
                 />
@@ -492,19 +667,74 @@ export const HistoryChartCard = memo(function HistoryChartCard({
                   yAxisId="hum"
                   y={curHum}
                   stroke="#06B6D4"
-                  strokeOpacity={0.5}
+                  strokeOpacity={0.48}
                   strokeDasharray="2 3"
                   strokeWidth={1.1}
                 />
               )}
 
+              {/* Smooth Min–Max Volatility Band (aggregated timeframes) OR TradingView Area Fill (15M zoomed in) */}
+              {showT && isAggregated && (
+                <Area
+                  yAxisId="temp"
+                  type="monotone"
+                  dataKey="tempRange"
+                  stroke="none"
+                  fill="#F59E0B"
+                  fillOpacity={mode === 'both' ? 0.12 : 0.18}
+                  isAnimationActive={false}
+                  connectNulls={false}
+                  tooltipType="none"
+                />
+              )}
+              {showH && isAggregated && (
+                <Area
+                  yAxisId="hum"
+                  type="monotone"
+                  dataKey="humRange"
+                  stroke="none"
+                  fill="#06B6D4"
+                  fillOpacity={mode === 'both' ? 0.11 : 0.16}
+                  isAnimationActive={false}
+                  connectNulls={false}
+                  tooltipType="none"
+                />
+              )}
+              {showT && !isAggregated && (
+                <Area
+                  yAxisId="temp"
+                  type="monotone"
+                  dataKey="temp"
+                  stroke="none"
+                  fill="url(#tvTempAreaGrad)"
+                  baseValue={tDomain[0]}
+                  isAnimationActive={false}
+                  connectNulls={false}
+                  tooltipType="none"
+                />
+              )}
+              {showH && !isAggregated && mode === 'hum' && (
+                <Area
+                  yAxisId="hum"
+                  type="monotone"
+                  dataKey="hum"
+                  stroke="none"
+                  fill="url(#tvHumAreaGrad)"
+                  baseValue={hDomain[0]}
+                  isAnimationActive={false}
+                  connectNulls={false}
+                  tooltipType="none"
+                />
+              )}
+
+              {/* Primary Smooth Curves */}
               {showT && (
                 <Line
                   yAxisId="temp"
                   type="monotone"
                   dataKey="temp"
                   stroke="#F59E0B"
-                  strokeWidth={isMobile ? 1.8 : 2.2}
+                  strokeWidth={isMobile ? 1.9 : 2.3}
                   dot={renderTempDot}
                   activeDot={TEMP_ACTIVE_DOT}
                   isAnimationActive={false}
@@ -517,7 +747,7 @@ export const HistoryChartCard = memo(function HistoryChartCard({
                   type="monotone"
                   dataKey="hum"
                   stroke="#06B6D4"
-                  strokeWidth={isMobile ? 1.8 : 2.2}
+                  strokeWidth={isMobile ? 1.9 : 2.3}
                   dot={renderHumDot}
                   activeDot={HUM_ACTIVE_DOT}
                   isAnimationActive={false}
@@ -525,7 +755,7 @@ export const HistoryChartCard = memo(function HistoryChartCard({
                 />
               )}
 
-              {/* SET & live value pill labels (isFront=true so lines never cover them!) */}
+              {/* SET & LIVE axis pill badges (drawn on top via isFront) */}
               {showT && (
                 <ReferenceLine
                   yAxisId="temp"
@@ -602,12 +832,12 @@ export const HistoryChartCard = memo(function HistoryChartCard({
                   }
                 />
               )}
-            </LineChart>
+            </ComposedChart>
           </ResponsiveContainer>
         )}
       </div>
 
-      {/* Stats Strip (matches pnl_stat on ESP32) */}
+      {/* Stats Strip */}
       <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 rounded-xl border border-[#334155] bg-[#0F172A]/80 px-2 py-1.5 font-mono text-[10.5px] text-[#F8FAFC] tabular-nums sm:gap-x-4 sm:gap-y-1 sm:px-3 sm:py-2 sm:text-[13px]">
         {mode === 'temp' && (
           <>
@@ -647,13 +877,15 @@ export const HistoryChartCard = memo(function HistoryChartCard({
               <span className="text-[#94A3B8]">({Math.round(stats.hMin)}–{Math.round(stats.hMax)}%)</span>
             </span>
             <span className="hidden text-[#475569] sm:inline">|</span>
-            <span className="text-[#34D399]">{stats.validCount} pts</span>
+            <span className="text-[#34D399]">
+              {isAggregated ? `${data.length} bars` : `${stats.validCount} pts`}
+            </span>
           </>
         )}
       </div>
 
-      {/* Bottom Time Range Selector (matches 4 equal buttons: 1H, 6H, 24H, 7D) */}
-      <div className="grid grid-cols-4 gap-1.5 sm:gap-3">
+      {/* TradingView-style Timeframe Selector (5 equal buttons: 15M / 1H / 6H / 24H / 7D) */}
+      <div className="grid grid-cols-5 gap-1.5 sm:gap-2.5">
         {RANGE_BUTTONS.map((r) => {
           const active = range === r.id;
           return (
@@ -663,13 +895,16 @@ export const HistoryChartCard = memo(function HistoryChartCard({
               aria-pressed={active}
               onClick={() => onRangeChange(r.id)}
               className={cn(
-                'h-8 rounded-lg text-[11px] font-extrabold tracking-wide transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8] sm:h-10 sm:rounded-xl sm:text-sm',
+                'flex h-8 flex-col items-center justify-center rounded-lg text-[11px] font-extrabold leading-none tracking-wide transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8] sm:h-11 sm:rounded-xl sm:text-sm',
                 active
                   ? 'bg-[#0284C7] text-white shadow-sm shadow-[#0284C7]/40'
                   : 'bg-[#334155] text-[#CBD5E1] hover:bg-[#475569] hover:text-white',
               )}
             >
-              {r.label}
+              <span>{r.label}</span>
+              <span className={cn('mt-0.5 hidden font-mono text-[9.5px] font-medium sm:block', active ? 'text-[#BAE6FD]' : 'text-[#94A3B8]')}>
+                {r.resLabel}
+              </span>
             </button>
           );
         })}

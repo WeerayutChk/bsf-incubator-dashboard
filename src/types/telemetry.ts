@@ -10,7 +10,7 @@ export type DeviceState =
   | 'TEST'
   | string;
 
-export type TimeRange = '1h' | '6h' | '24h' | '7d';
+export type TimeRange = '15m' | '1h' | '6h' | '24h' | '7d';
 export type ChartMode = 'temp' | 'hum' | 'both';
 
 export interface TelemetryPoint {
