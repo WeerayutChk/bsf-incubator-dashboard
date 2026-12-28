@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, Minus, Plus, X } from 'lucide-react';
+import { Check, X } from 'lucide-react';
 import { cn } from '../lib/cn';
 
 const ITEM_H = 44;
@@ -208,34 +208,12 @@ export function NumberWheelPicker({
           </button>
         </div>
 
-        {/* Live Selected Value + Quick +/- */}
-        <div className="flex items-center justify-between gap-2 px-4 pt-4 pb-2">
-          <button
-            type="button"
-            onClick={() => scrollToIdx(selectedIdx - 1)}
-            disabled={selectedIdx <= 0}
-            aria-label="ลดค่า"
-            className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl border border-[#334155] bg-[#1E293B] text-[#F8FAFC] transition-colors hover:bg-[#334155] active:scale-95 disabled:opacity-35"
-          >
-            <Minus className="size-4" />
-          </button>
-
-          <div className="flex min-w-0 items-baseline justify-center gap-1.5">
-            <span className={cn('font-mono text-3xl font-extrabold tabular-nums', accentText)}>
-              {formatVal(curVal)}
-            </span>
-            <span className="font-mono text-sm font-bold text-[#94A3B8]">{unit}</span>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => scrollToIdx(selectedIdx + 1)}
-            disabled={selectedIdx >= items.length - 1}
-            aria-label="เพิ่มค่า"
-            className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl border border-[#334155] bg-[#1E293B] text-[#F8FAFC] transition-colors hover:bg-[#334155] active:scale-95 disabled:opacity-35"
-          >
-            <Plus className="size-4" />
-          </button>
+        {/* Live Selected Value */}
+        <div className="flex items-baseline justify-center gap-1.5 px-4 pt-4 pb-1">
+          <span className={cn('font-mono text-3xl font-extrabold tabular-nums', accentText)}>
+            {formatVal(curVal)}
+          </span>
+          <span className="font-mono text-sm font-bold text-[#94A3B8]">{unit}</span>
         </div>
 
         {/* Scroll-Snap Drum Wheel */}
@@ -261,6 +239,7 @@ export function NumberWheelPicker({
 
           <div
             ref={scrollerRef}
+            data-modal-scroll
             onScroll={handleScroll}
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
@@ -270,6 +249,7 @@ export function NumberWheelPicker({
             style={{
               paddingTop: PAD_ITEMS * ITEM_H,
               paddingBottom: PAD_ITEMS * ITEM_H,
+              WebkitOverflowScrolling: 'touch',
             }}
           >
             {items.map((item, idx) => {

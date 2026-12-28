@@ -10,14 +10,11 @@ import {
   Flame,
   Loader2,
   Lock,
-  Minus,
-  Plus,
   Power,
   RefreshCw,
   RotateCcw,
   Save,
   Settings,
-  SlidersHorizontal,
   Snowflake,
   Thermometer,
   Wifi,
@@ -53,7 +50,6 @@ interface NumFieldProps {
   max: number;
   step: number;
   accent?: 'amber' | 'cyan';
-  onChange: (val: number) => void;
   onOpenPicker: () => void;
 }
 
@@ -66,12 +62,10 @@ function NumField({
   max,
   step,
   accent = 'cyan',
-  onChange,
   onOpenPicker,
 }: NumFieldProps) {
   const isInt = Number.isInteger(step);
   const decimals = isInt ? 0 : (String(step).split('.')[1]?.length ?? 1);
-  const clamp = (v: number) => Number(Math.max(min, Math.min(max, v)).toFixed(decimals));
   const formatted = decimals > 0 ? value.toFixed(decimals) : String(Math.round(value));
 
   const valueColor = accent === 'amber' ? 'text-[#FBBF24]' : 'text-[#38BDF8]';
@@ -89,47 +83,22 @@ function NumField({
         </span>
       </div>
 
-      <div className="flex items-center gap-1.5">
-        <button
-          type="button"
-          onClick={() => onChange(clamp(value - step))}
-          disabled={value <= min}
-          aria-label={`ลด${label}`}
-          className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg border border-[#334155] bg-[#0F172A] text-[#CBD5E1] transition-colors hover:bg-[#334155] hover:text-white active:scale-95 disabled:opacity-35"
-        >
-          <Minus className="size-4" />
-        </button>
+      <button
+        type="button"
+        onClick={onOpenPicker}
+        aria-label={`เลื่อนเลือก${label}`}
+        className={cn(
+          'flex h-11 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-[#334155] bg-[#020617] px-3 text-center transition-all active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2',
+          ringHover,
+        )}
+      >
+        <span className={cn('font-mono text-lg font-extrabold tabular-nums', valueColor)}>
+          {formatted}
+        </span>
+        <span className="font-mono text-xs font-semibold text-[#94A3B8]">{unit}</span>
+      </button>
 
-        <button
-          type="button"
-          onClick={onOpenPicker}
-          aria-label={`เลื่อนเลือก${label}`}
-          className={cn(
-            'flex h-10 min-w-0 flex-1 items-center justify-between gap-1.5 rounded-lg border border-[#334155] bg-[#020617] px-3 transition-all active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2',
-            ringHover,
-          )}
-        >
-          <span className="flex min-w-0 items-baseline gap-1">
-            <span className={cn('font-mono text-base font-extrabold tabular-nums', valueColor)}>
-              {formatted}
-            </span>
-            <span className="font-mono text-[11px] font-semibold text-[#94A3B8]">{unit}</span>
-          </span>
-          <SlidersHorizontal className="size-3.5 shrink-0 text-[#64748B]" />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onChange(clamp(value + step))}
-          disabled={value >= max}
-          aria-label={`เพิ่ม${label}`}
-          className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg border border-[#334155] bg-[#0F172A] text-[#CBD5E1] transition-colors hover:bg-[#334155] hover:text-white active:scale-95 disabled:opacity-35"
-        >
-          <Plus className="size-4" />
-        </button>
-      </div>
-
-      {hint && <p className="mt-1.5 text-[11px] leading-snug text-[#94A3B8]">{hint}</p>}
+      {hint && <p className="mt-1.5 text-center text-[11px] leading-snug text-[#94A3B8]">{hint}</p>}
     </div>
   );
 }
@@ -295,7 +264,7 @@ export function SettingsModal({
         >
           <div className="flex items-center gap-2 rounded-xl border border-[#10B981]/30 bg-[#10B981]/10 px-3 py-2 text-xs text-[#A7F3D0]">
             <Thermometer className="size-4 shrink-0 text-[#34D399]" />
-            <span>แตะที่ตัวเลขเพื่อเปิดวงล้อเลื่อนขึ้น–ลง หรือกด − / + เพื่อปรับค่าได้ทันที</span>
+            <span>แตะที่ตัวเลขเพื่อเปิดวงล้อ แล้วเลื่อนนิ้วขึ้น–ลงเพื่อปรับค่าได้ทันที</span>
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -308,7 +277,6 @@ export function SettingsModal({
               min={5}
               max={48}
               step={0.1}
-              onChange={(v) => update('t_set', v)}
               onOpenPicker={() => setPickerKey('t_set')}
             />
             <NumField
@@ -320,7 +288,6 @@ export function SettingsModal({
               min={0.2}
               max={3}
               step={0.1}
-              onChange={(v) => update('t_hys', v)}
               onOpenPicker={() => setPickerKey('t_hys')}
             />
             <NumField
@@ -332,7 +299,6 @@ export function SettingsModal({
               min={20}
               max={95}
               step={1}
-              onChange={(v) => update('h_set', v)}
               onOpenPicker={() => setPickerKey('h_set')}
             />
             <NumField
@@ -344,7 +310,6 @@ export function SettingsModal({
               min={1}
               max={15}
               step={1}
-              onChange={(v) => update('h_hys', v)}
               onOpenPicker={() => setPickerKey('h_hys')}
             />
           </div>
