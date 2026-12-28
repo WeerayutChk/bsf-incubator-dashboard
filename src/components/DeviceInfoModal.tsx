@@ -83,7 +83,7 @@ export function DeviceInfoModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden overscroll-contain bg-[#020617]/80 p-3 backdrop-blur-sm"
+      className="fixed inset-0 z-[60] flex items-center justify-center overflow-hidden overscroll-contain bg-[#020617]/80 p-3 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-labelledby="device-info-title"

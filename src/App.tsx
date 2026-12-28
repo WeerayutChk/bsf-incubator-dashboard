@@ -882,22 +882,6 @@ export default function App() {
         onOpenOta={() => setDeviceInfoOpen(true)}
       />
 
-      <PinControlModal
-        open={pinModal.open}
-        actionLabel={pinModal.label}
-        errorMsg={pinError}
-        submitting={sendingCmd}
-        onClose={() => {
-          setPinModal({ open: false, cmd: null, label: '' });
-          setPinError(null);
-        }}
-        onSubmit={(pin) => {
-          if (pinModal.cmd) {
-            void executeCommand(pinModal.cmd, pin, pinModal.label);
-          }
-        }}
-      />
-
       <DeviceInfoModal
         open={deviceInfoOpen}
         latest={latest}
@@ -916,6 +900,22 @@ export default function App() {
         onOpenSettings={() => setSettingsOpen(true)}
         onCheckOta={() => void handleCheckOta()}
         onStartOtaUpdate={handleStartOtaUpdate}
+      />
+
+      <PinControlModal
+        open={pinModal.open}
+        actionLabel={pinModal.label}
+        errorMsg={pinError}
+        submitting={sendingCmd}
+        onClose={() => {
+          setPinModal({ open: false, cmd: null, label: '' });
+          setPinError(null);
+        }}
+        onSubmit={(pin) => {
+          if (pinModal.cmd) {
+            void executeCommand(pinModal.cmd, pin, pinModal.label);
+          }
+        }}
       />
     </div>
   );

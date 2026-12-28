@@ -210,7 +210,7 @@ export function SettingsModal({
     const base = deviceCfg ?? DEFAULT_DEVICE_CONFIG;
     onSaveDeviceCfg({
       ...base,
-      t_set: Number(cl(draft.t_set, 15, 48).toFixed(1)),
+      t_set: Number(cl(draft.t_set, 5, 48).toFixed(1)),
       t_hys: Number(cl(draft.t_hys, 0.2, 3.0).toFixed(1)),
       h_set: Math.round(cl(draft.h_set, 20, 95)),
       h_hys: Math.round(cl(draft.h_hys, 1, 15)),
@@ -305,7 +305,7 @@ export function SettingsModal({
               hint="ค่ากลางที่ต้องการควบคุมภายในตู้"
               unit="°C"
               value={draft.t_set}
-              min={15}
+              min={5}
               max={48}
               step={0.1}
               onChange={(v) => update('t_set', v)}
