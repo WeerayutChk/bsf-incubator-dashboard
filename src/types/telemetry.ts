@@ -6,6 +6,7 @@ export type DeviceState =
   | 'COOL'
   | 'WAIT_HEAT'
   | 'WAIT_COOL'
+  | 'DEFROST'
   | 'IDLE'
   | 'TEST'
   | string;

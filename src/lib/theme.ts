@@ -124,6 +124,8 @@ export function getThermalBadgeMeta(state: DeviceState): ThermalBadgeMeta {
       return { label: 'WAIT -> HEAT', labelTh: 'รอสลับเป็นความร้อน', bg: '#CA8A04', pulse: false, spinner: true, textColor: '#FFFFFF' };
     case 'WAIT_COOL':
       return { label: 'WAIT -> COOL', labelTh: 'รอสลับเป็นความเย็น', bg: '#CA8A04', pulse: false, spinner: true, textColor: '#FFFFFF' };
+    case 'DEFROST':
+      return { label: 'DEFROST', labelTh: 'กำลังละลายน้ำแข็ง', bg: '#0369A1', pulse: false, spinner: true, textColor: '#FFFFFF' };
     case 'SENS_ERR':
       return { label: 'SENS ERR', labelTh: 'เซนเซอร์ขัดข้อง', bg: '#DC2626', pulse: true, spinner: false, textColor: '#FFFFFF' };
     case 'PAUSED':
@@ -143,6 +145,8 @@ export function getStateTagStyle(state: DeviceState): { bg: string; text: string
       return { bg: 'rgba(154,52,18,0.22)', text: '#FDBA74', border: 'rgba(194,65,12,0.4)' };
     case 'COOL':
       return { bg: 'rgba(2,132,199,0.2)', text: '#38BDF8', border: 'rgba(2,132,199,0.45)' };
+    case 'DEFROST':
+      return { bg: 'rgba(3,105,161,0.25)', text: '#7DD3FC', border: 'rgba(56,189,248,0.5)' };
     case 'WAIT_HEAT':
     case 'WAIT_COOL':
       return { bg: 'rgba(202,138,4,0.2)', text: '#FBBF24', border: 'rgba(202,138,4,0.45)' };
