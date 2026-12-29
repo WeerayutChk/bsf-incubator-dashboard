@@ -3,6 +3,7 @@ import { AlertTriangle, CheckCircle2, Eye, ExternalLink, Info, RefreshCw } from 
 import { Header } from './components/Header';
 import { ArcGaugeCard } from './components/ArcGaugeCard';
 import { ActuatorStrip } from './components/ActuatorStrip';
+import { AiLearnBanner } from './components/AiLearnBanner';
 import { HistoryChartCard } from './components/HistoryChartCard';
 import { TelemetryLogTable } from './components/TelemetryLogTable';
 import { SettingsModal } from './components/SettingsModal';
@@ -518,8 +519,15 @@ export default function App() {
     [config, loadData, otaInfo?.version, range, showToast],
   );
 
+  const lrnSt = deviceCfg?.lrn_st ?? 0;
+  const isAiTraining = (lrnSt >= 1 && lrnSt <= 3) || lrnSt === 6;
+
   const handleRequestCommand = useCallback(
     (cmd: RemoteCommand, label: string) => {
+      if (isAiTraining && cmd.type !== 'learn_stop') {
+        showToast('warning', 'กำลังอยู่ในโหมด AI Learning — กรุณากด "หยุด & คืนค่าที่ดีสุด" ก่อนสั่งงานอื่น');
+        return;
+      }
       if (mode === 'demo') {
         showToast('warning', 'อยู่ในโหมด Preview — โปรดเชื่อม Apps Script ก่อนสั่งงานจริง');
         return;
@@ -541,7 +549,7 @@ export default function App() {
         setPinModal({ open: true, cmd, label });
       }
     },
-    [data?.pinConfigured, executeCommand, mode, sessionPin, showToast, wsConnected, wsPinConfigured],
+    [data?.pinConfigured, executeCommand, isAiTraining, mode, sessionPin, showToast, wsConnected, wsPinConfigured],
   );
 
   const handleLockPin = useCallback(() => {
@@ -834,6 +842,13 @@ export default function App() {
           />
         </section>
 
+        {/* AI Learning Adjust Live Progress Banner (visible during Phase A / Phase B training) */}
+        <AiLearnBanner
+          deviceCfg={deviceCfg}
+          disabled={sendingCmd || Boolean(pendingCmd) || !deviceOnline}
+          onStop={handleLearnStop}
+        />
+
         {/* Interactive System Mode + Actuator Relays + Device Info + Settings */}
         <ActuatorStrip
           latest={latest}
@@ -841,6 +856,7 @@ export default function App() {
           deviceCfg={deviceCfg}
           deviceOnline={deviceOnline}
           isDemo={mode === 'demo'}
+          isLearning={isAiTraining}
           pendingCmd={pendingCmd}
           hasSessionPin={Boolean(sessionPin)}
           onSendCommand={handleRequestCommand}

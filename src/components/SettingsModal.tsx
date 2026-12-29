@@ -250,7 +250,11 @@ export function SettingsModal({
 
   if (!open) return null;
 
+  const lrnStTop = deviceCfg?.lrn_st ?? 0;
+  const isLearningActive = (lrnStTop >= 1 && lrnStTop <= 3) || lrnStTop === 6;
+
   const update = (key: 't_set' | 't_hys' | 'h_set' | 'h_hys', val: number) => {
+    if (isLearningActive) return;
     setDraft((prev) => {
       if (prev[key] === val) return prev;
       return { ...prev, [key]: val };
@@ -259,6 +263,7 @@ export function SettingsModal({
   };
 
   const toggleAutoEnable = (key: 'en_heat' | 'en_cool' | 'en_hum' | 'en_exh') => {
+    if (isLearningActive) return;
     setDraft((prev) => ({
       ...prev,
       [key]: prev[key] === 0 ? 1 : 0,
@@ -268,6 +273,7 @@ export function SettingsModal({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isLearningActive) return;
     const cl = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
     const base = deviceCfg ?? DEFAULT_DEVICE_CONFIG;
     onSaveDeviceCfg({
@@ -356,6 +362,17 @@ export function SettingsModal({
           onSubmit={handleSubmit}
           className="esp-scroll min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain touch-pan-y p-3.5 sm:p-5"
         >
+          {isLearningActive && (
+            <div className="flex items-center gap-2 rounded-xl border border-[#F59E0B]/50 bg-[#F59E0B]/15 px-3 py-2 text-xs font-semibold text-[#FDE68A]">
+              <Lock className="size-4 shrink-0 text-[#FBBF24]" />
+              <span>ล็อคการแก้ไขชั่วคราวระหว่าง AI Learning — ต้องกด &ldquo;หยุด &amp; คืนค่าที่ดีสุด&rdquo; ก่อนแก้ไขหรือสั่งงานอื่น</span>
+            </div>
+          )}
+
+          <fieldset
+            disabled={isLearningActive}
+            className={cn('space-y-3 border-0 p-0', isLearningActive && 'pointer-events-none opacity-50')}
+          >
           <div className="flex items-center gap-2 rounded-xl border border-[#10B981]/30 bg-[#10B981]/10 px-3 py-2 text-xs text-[#A7F3D0]">
             <Thermometer className="size-4 shrink-0 text-[#34D399]" />
             <span>
@@ -696,6 +713,7 @@ export function SettingsModal({
               </div>
             )}
           </div>
+          </fieldset>
           {/* Learning Adjust: Temp / Humid Auto-Tune Wizard */}
           {(() => {
             const lrnSt = deviceCfg?.lrn_st ?? 0;
@@ -856,11 +874,12 @@ export function SettingsModal({
             </div>
             <button
               type="button"
+              disabled={isLearningActive}
               onClick={() => {
                 onClose();
                 onOpenOta();
               }}
-              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-[#0284C7]/60 bg-[#0284C7]/20 px-2.5 text-[11px] font-bold text-[#7DD3FC] transition-colors hover:bg-[#0284C7]/35"
+              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-[#0284C7]/60 bg-[#0284C7]/20 px-2.5 text-[11px] font-bold text-[#7DD3FC] transition-colors hover:bg-[#0284C7]/35 disabled:cursor-not-allowed disabled:opacity-45"
             >
               <Download className="size-3.5" />
               เช็ก / อัปเดต
@@ -872,6 +891,7 @@ export function SettingsModal({
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[#334155] bg-[#1E293B] px-3 py-3 sm:px-5">
           <button
             type="button"
+            disabled={isLearningActive}
             onClick={() => {
               setDraft((prev) => ({
                 ...prev,
@@ -903,8 +923,8 @@ export function SettingsModal({
             <button
               type="submit"
               form="device-settings-form"
-              disabled={saving}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#10B981] px-4 text-xs font-extrabold text-white transition-colors hover:bg-[#059669] disabled:opacity-60"
+              disabled={saving || isLearningActive}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#10B981] px-4 text-xs font-extrabold text-white transition-colors hover:bg-[#059669] disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Save className="size-3.5" />
               {saving ? 'กำลังส่ง...' : 'บันทึกไปยังอุปกรณ์'}

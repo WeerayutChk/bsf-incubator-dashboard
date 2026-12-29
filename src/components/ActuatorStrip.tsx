@@ -9,6 +9,7 @@ interface ActuatorStripProps {
   deviceCfg: DeviceTuningConfig | null;
   deviceOnline: boolean;
   isDemo: boolean;
+  isLearning?: boolean;
   pendingCmd: PendingCommand | null;
   hasSessionPin: boolean;
   onSendCommand: (cmd: RemoteCommand, label: string) => void;
@@ -23,6 +24,7 @@ export function ActuatorStrip({
   deviceCfg,
   deviceOnline,
   isDemo,
+  isLearning = false,
   pendingCmd,
   hasSessionPin,
   onSendCommand,
@@ -52,6 +54,7 @@ export function ActuatorStrip({
   const isPendingExhaust = pendingCmd?.type === 'manual' && pendingCmd.target === 'exhaust';
 
   const handleSystemClick = () => {
+    if (isLearning) return;
     const nextRun = !isRunning;
     onSendCommand(
       { type: 'set_run', value: nextRun ? 1 : 0 },
@@ -60,6 +63,7 @@ export function ActuatorStrip({
   };
 
   const handleManualClick = (target: 'heat' | 'cool' | 'humid' | 'exhaust', currentOn: boolean) => {
+    if (isLearning) return;
     if (isRunning) {
       onBlockedManual();
       return;
@@ -81,10 +85,16 @@ export function ActuatorStrip({
       <button
         type="button"
         onClick={handleSystemClick}
-        disabled={Boolean(pendingCmd)}
-        title={isRunning ? 'กดเพื่อหยุดระบบชั่วคราว (PAUSED)' : 'กดเพื่อเริ่มระบบอัตโนมัติ (RUNNING)'}
+        disabled={Boolean(pendingCmd) || isLearning}
+        title={
+          isLearning
+            ? 'ล็อคระหว่าง AI Learning — ต้องกดหยุดโหมดนี้ก่อน'
+            : isRunning
+              ? 'กดเพื่อหยุดระบบชั่วคราว (PAUSED)'
+              : 'กดเพื่อเริ่มระบบอัตโนมัติ (RUNNING)'
+        }
         className={cn(
-          'group col-span-2 flex cursor-pointer items-center justify-between gap-3 rounded-xl border px-4 py-3.5 text-left transition-all duration-150 hover:-translate-y-0.5 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8] disabled:cursor-wait disabled:opacity-80 md:col-span-2 xl:col-span-1 xl:px-3',
+          'group col-span-2 flex cursor-pointer items-center justify-between gap-3 rounded-xl border px-4 py-3.5 text-left transition-all duration-150 hover:-translate-y-0.5 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8] disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:translate-y-0 md:col-span-2 xl:col-span-1 xl:px-3',
           isRunning
             ? 'border-[#10B981]/50 bg-[#10B981]/15 hover:border-[#10B981] hover:bg-[#10B981]/22'
             : 'border-[#EF4444]/50 bg-[#EF4444]/15 hover:border-[#EF4444] hover:bg-[#EF4444]/22',
@@ -108,7 +118,7 @@ export function ActuatorStrip({
           <div className="min-w-0">
             <p className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-[#94A3B8]">
               SYSTEM
-              {!hasSessionPin && !isDemo && <Lock className="size-2.5 opacity-70" />}
+              {(isLearning || (!hasSessionPin && !isDemo)) && <Lock className="size-2.5 opacity-80 text-[#FCD34D]" />}
             </p>
             <p
               className={cn(
@@ -135,10 +145,16 @@ export function ActuatorStrip({
       <button
         type="button"
         onClick={() => handleManualClick('heat', heatOn)}
-        disabled={Boolean(pendingCmd)}
-        title={isRunning ? 'ต้องกด PAUSED ที่ SYSTEM ก่อนเพื่อทดสอบรีเลย์' : 'กดเพื่อสลับ Heater ON/OFF'}
+        disabled={Boolean(pendingCmd) || isLearning}
+        title={
+          isLearning
+            ? 'ล็อคระหว่าง AI Learning — ต้องกดหยุดโหมดนี้ก่อน'
+            : isRunning
+              ? 'ต้องกด PAUSED ที่ SYSTEM ก่อนเพื่อทดสอบรีเลย์'
+              : 'กดเพื่อสลับ Heater ON/OFF'
+        }
         className={cn(
-          'group flex cursor-pointer items-center gap-3 rounded-xl border px-3.5 py-3 text-left transition-all duration-150 hover:-translate-y-0.5 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C] disabled:cursor-wait disabled:opacity-80 sm:px-4 xl:gap-2.5 xl:px-3',
+          'group flex cursor-pointer items-center gap-3 rounded-xl border px-3.5 py-3 text-left transition-all duration-150 hover:-translate-y-0.5 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C] disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:translate-y-0 sm:px-4 xl:gap-2.5 xl:px-3',
           heatOn
             ? 'border-[#EA580C]/70 bg-[#EA580C]/15 shadow-sm shadow-[#EA580C]/10 hover:border-[#EA580C]'
             : 'border-[#334155] bg-[#1E293B] hover:border-[#EA580C]/60 hover:bg-[#243247]',
@@ -178,10 +194,16 @@ export function ActuatorStrip({
       <button
         type="button"
         onClick={() => handleManualClick('cool', coolOn)}
-        disabled={Boolean(pendingCmd)}
-        title={isRunning ? 'ต้องกด PAUSED ที่ SYSTEM ก่อนเพื่อทดสอบรีเลย์' : 'กดเพื่อสลับ Compressor ON/OFF'}
+        disabled={Boolean(pendingCmd) || isLearning}
+        title={
+          isLearning
+            ? 'ล็อคระหว่าง AI Learning — ต้องกดหยุดโหมดนี้ก่อน'
+            : isRunning
+              ? 'ต้องกด PAUSED ที่ SYSTEM ก่อนเพื่อทดสอบรีเลย์'
+              : 'กดเพื่อสลับ Compressor ON/OFF'
+        }
         className={cn(
-          'group flex cursor-pointer items-center gap-3 rounded-xl border px-3.5 py-3 text-left transition-all duration-150 hover:-translate-y-0.5 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0284C7] disabled:cursor-wait disabled:opacity-80 sm:px-4 xl:gap-2.5 xl:px-3',
+          'group flex cursor-pointer items-center gap-3 rounded-xl border px-3.5 py-3 text-left transition-all duration-150 hover:-translate-y-0.5 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0284C7] disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:translate-y-0 sm:px-4 xl:gap-2.5 xl:px-3',
           coolOn
             ? 'border-[#0284C7]/70 bg-[#0284C7]/15 shadow-sm shadow-[#0284C7]/10 hover:border-[#0284C7]'
             : 'border-[#334155] bg-[#1E293B] hover:border-[#0284C7]/60 hover:bg-[#243247]',
@@ -221,10 +243,16 @@ export function ActuatorStrip({
       <button
         type="button"
         onClick={() => handleManualClick('humid', humidOn)}
-        disabled={Boolean(pendingCmd)}
-        title={isRunning ? 'ต้องกด PAUSED ที่ SYSTEM ก่อนเพื่อทดสอบรีเลย์' : 'กดเพื่อสลับเครื่องพ่นหมอก ON/OFF'}
+        disabled={Boolean(pendingCmd) || isLearning}
+        title={
+          isLearning
+            ? 'ล็อคระหว่าง AI Learning — ต้องกดหยุดโหมดนี้ก่อน'
+            : isRunning
+              ? 'ต้องกด PAUSED ที่ SYSTEM ก่อนเพื่อทดสอบรีเลย์'
+              : 'กดเพื่อสลับเครื่องพ่นหมอก ON/OFF'
+        }
         className={cn(
-          'group flex cursor-pointer items-center gap-3 rounded-xl border px-3.5 py-3 text-left transition-all duration-150 hover:-translate-y-0.5 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0891B2] disabled:cursor-wait disabled:opacity-80 sm:px-4 xl:gap-2.5 xl:px-3',
+          'group flex cursor-pointer items-center gap-3 rounded-xl border px-3.5 py-3 text-left transition-all duration-150 hover:-translate-y-0.5 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0891B2] disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:translate-y-0 sm:px-4 xl:gap-2.5 xl:px-3',
           humidOn
             ? 'border-[#0891B2]/70 bg-[#0891B2]/15 shadow-sm shadow-[#0891B2]/10 hover:border-[#0891B2]'
             : 'border-[#334155] bg-[#1E293B] hover:border-[#0891B2]/60 hover:bg-[#243247]',
@@ -264,10 +292,16 @@ export function ActuatorStrip({
       <button
         type="button"
         onClick={() => handleManualClick('exhaust', exhaustOn)}
-        disabled={Boolean(pendingCmd)}
-        title={isRunning ? 'ต้องกด PAUSED ที่ SYSTEM ก่อนเพื่อทดสอบรีเลย์' : 'กดเพื่อสลับเครื่องดูดอากาศลดความชื้น ON/OFF (IO6)'}
+        disabled={Boolean(pendingCmd) || isLearning}
+        title={
+          isLearning
+            ? 'ล็อคระหว่าง AI Learning — ต้องกดหยุดโหมดนี้ก่อน'
+            : isRunning
+              ? 'ต้องกด PAUSED ที่ SYSTEM ก่อนเพื่อทดสอบรีเลย์'
+              : 'กดเพื่อสลับเครื่องดูดอากาศลดความชื้น ON/OFF (IO6)'
+        }
         className={cn(
-          'group flex cursor-pointer items-center gap-3 rounded-xl border px-3.5 py-3 text-left transition-all duration-150 hover:-translate-y-0.5 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7C3AED] disabled:cursor-wait disabled:opacity-80 sm:px-4 xl:gap-2.5 xl:px-3',
+          'group flex cursor-pointer items-center gap-3 rounded-xl border px-3.5 py-3 text-left transition-all duration-150 hover:-translate-y-0.5 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7C3AED] disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:translate-y-0 sm:px-4 xl:gap-2.5 xl:px-3',
           exhaustOn
             ? 'border-[#7C3AED]/70 bg-[#7C3AED]/15 shadow-sm shadow-[#7C3AED]/10 hover:border-[#7C3AED]'
             : 'border-[#334155] bg-[#1E293B] hover:border-[#7C3AED]/60 hover:bg-[#243247]',
