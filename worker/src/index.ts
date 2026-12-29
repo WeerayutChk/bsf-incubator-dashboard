@@ -237,9 +237,27 @@ export class IncubatorHub extends DurableObject<Env> {
   private lastWifiScan: WifiScanNet[] = [];
   private lastWifiScanMs = 0;
   private pendingCmd: PendingCmd | null = null;
+  private pendingWifiPass = '';
   private lastRetryPushMs = 0;
+  private lastPersistTelemetryMs = 0;
   private pinGuard: PinGuardState = { fails: 0, lockUntil: 0 };
   private hydrated = false;
+
+  private async safePut(key: string, value: unknown): Promise<void> {
+    try {
+      await this.ctx.storage.put(key, value);
+    } catch {
+      // Fall back to in-memory state if DO free-tier daily write quota is temporarily hit
+    }
+  }
+
+  private async safeDel(key: string): Promise<void> {
+    try {
+      await this.ctx.storage.delete(key);
+    } catch {
+      // Ignore during quota freeze
+    }
+  }
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -249,25 +267,30 @@ export class IncubatorHub extends DurableObject<Env> {
 
   private async ensureHydrated(): Promise<void> {
     if (this.hydrated) return;
-    const [latest, latestCfg, lastSeen, pinGuard, pendingCmd, lastDiag, lastWifiScan, lastWifiScanMs] = await Promise.all([
-      this.ctx.storage.get<TelemetryState>('latest'),
-      this.ctx.storage.get<DeviceConfig>('latestCfg'),
-      this.ctx.storage.get<number>('lastDeviceSeenMs'),
-      this.ctx.storage.get<PinGuardState>('pinGuard'),
-      this.ctx.storage.get<PendingCmd>('pendingCmd'),
-      this.ctx.storage.get<Record<string, unknown>>('lastDiag'),
-      this.ctx.storage.get<WifiScanNet[]>('lastWifiScan'),
-      this.ctx.storage.get<number>('lastWifiScanMs'),
-    ]);
-    this.latestState = latest ?? null;
-    this.latestCfg = latestCfg ?? null;
-    this.lastDeviceSeenMs = lastSeen ?? 0;
-    this.pinGuard = pinGuard ?? { fails: 0, lockUntil: 0 };
-    this.pendingCmd = pendingCmd ?? null;
-    this.lastDiag = lastDiag ?? null;
-    this.lastWifiScan = Array.isArray(lastWifiScan) ? lastWifiScan : [];
-    this.lastWifiScanMs = lastWifiScanMs ?? 0;
-    this.hydrated = true;
+    try {
+      const [latest, latestCfg, lastSeen, pinGuard, pendingCmd, lastDiag, lastWifiScan, lastWifiScanMs] = await Promise.all([
+        this.ctx.storage.get<TelemetryState>('latest'),
+        this.ctx.storage.get<DeviceConfig>('latestCfg'),
+        this.ctx.storage.get<number>('lastDeviceSeenMs'),
+        this.ctx.storage.get<PinGuardState>('pinGuard'),
+        this.ctx.storage.get<PendingCmd>('pendingCmd'),
+        this.ctx.storage.get<Record<string, unknown>>('lastDiag'),
+        this.ctx.storage.get<WifiScanNet[]>('lastWifiScan'),
+        this.ctx.storage.get<number>('lastWifiScanMs'),
+      ]);
+      this.latestState = latest ?? null;
+      this.latestCfg = latestCfg ?? null;
+      this.lastDeviceSeenMs = lastSeen ?? 0;
+      this.pinGuard = pinGuard ?? { fails: 0, lockUntil: 0 };
+      this.pendingCmd = pendingCmd ?? null;
+      this.lastDiag = lastDiag ?? null;
+      this.lastWifiScan = Array.isArray(lastWifiScan) ? lastWifiScan : [];
+      this.lastWifiScanMs = lastWifiScanMs ?? 0;
+    } catch {
+      // Keep running in-memory if DO storage quota is temporarily hit
+    } finally {
+      this.hydrated = true;
+    }
   }
 
   private getDeviceSockets(): WebSocket[] {
@@ -296,7 +319,14 @@ export class IncubatorHub extends DurableObject<Env> {
     try {
       let outboundCmd: Record<string, unknown> = { ...pending };
       if (pending.type === 'set_wifi') {
-        const pass = (await this.ctx.storage.get<string>('pendingWifiPass')) ?? '';
+        let pass = this.pendingWifiPass;
+        if (!pass) {
+          try {
+            pass = (await this.ctx.storage.get<string>('pendingWifiPass')) ?? '';
+          } catch {
+            pass = '';
+          }
+        }
         outboundCmd = { ...pending, pass };
       } else if (pending.type === 'set_cfg' && pending.cfg) {
         // Strip read-only lrn_* telemetry fields so WS command frame stays compact for ESP32-S3
@@ -325,7 +355,12 @@ export class IncubatorHub extends DurableObject<Env> {
   }
 
   async fetch(request: Request): Promise<Response> {
-    await this.ensureHydrated();
+    try {
+      await this.ensureHydrated();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      return jsonRes({ ok: false, code: 'DO_STORAGE_ERROR', error: msg }, 503);
+    }
     const url = new URL(request.url);
 
     // 1) ESP32-S3 device WebSocket endpoint (protected by DEVICE_TOKEN)
@@ -357,7 +392,7 @@ export class IncubatorHub extends DurableObject<Env> {
       const [client, server] = Object.values(pair);
       this.ctx.acceptWebSocket(server, ['device']);
       this.lastDeviceSeenMs = Date.now();
-      await this.ctx.storage.put('lastDeviceSeenMs', this.lastDeviceSeenMs);
+      await this.safePut('lastDeviceSeenMs', this.lastDeviceSeenMs);
 
       this.broadcastClients({
         type: 'status',
@@ -465,7 +500,7 @@ export class IncubatorHub extends DurableObject<Env> {
       const fails = this.pinGuard.fails + 1;
       if (fails >= maxFails) {
         this.pinGuard = { fails: 0, lockUntil: nowMs + lockSec * 1000 };
-        await this.ctx.storage.put('pinGuard', this.pinGuard);
+        await this.safePut('pinGuard', this.pinGuard);
         return jsonRes(
           {
             ok: false,
@@ -476,7 +511,7 @@ export class IncubatorHub extends DurableObject<Env> {
         );
       }
       this.pinGuard = { fails, lockUntil: 0 };
-      await this.ctx.storage.put('pinGuard', this.pinGuard);
+      await this.safePut('pinGuard', this.pinGuard);
       return jsonRes(
         {
           ok: false,
@@ -489,7 +524,7 @@ export class IncubatorHub extends DurableObject<Env> {
 
     if (this.pinGuard.fails > 0 || this.pinGuard.lockUntil > 0) {
       this.pinGuard = { fails: 0, lockUntil: 0 };
-      await this.ctx.storage.put('pinGuard', this.pinGuard);
+      await this.safePut('pinGuard', this.pinGuard);
     }
 
     const cmdIn = body.cmd || {};
@@ -545,7 +580,8 @@ export class IncubatorHub extends DurableObject<Env> {
         type: 'set_wifi',
         ssid,
       };
-      await this.ctx.storage.put('pendingWifiPass', pass);
+      this.pendingWifiPass = pass;
+      await this.safePut('pendingWifiPass', pass);
     } else if (type === 'scan_wifi') {
       cleanCmd = {
         id: nowMs,
@@ -577,9 +613,9 @@ export class IncubatorHub extends DurableObject<Env> {
     const deviceSockets = this.getDeviceSockets();
     this.pendingCmd = { ...cleanCmd };
     this.lastRetryPushMs = nowMs;
-    await this.ctx.storage.put('pendingCmd', this.pendingCmd);
+    await this.safePut('pendingCmd', this.pendingCmd);
     if (cleanCmd.type !== 'set_wifi') {
-      await this.ctx.storage.delete('pendingWifiPass');
+      await this.safeDel('pendingWifiPass');
     }
 
     let delivered = false;
@@ -597,8 +633,8 @@ export class IncubatorHub extends DurableObject<Env> {
       if (!recentlySeen) {
         this.pendingCmd = null;
         await Promise.all([
-          this.ctx.storage.delete('pendingCmd'),
-          this.ctx.storage.delete('pendingWifiPass'),
+          this.safeDel('pendingCmd'),
+          this.safeDel('pendingWifiPass'),
         ]);
         return jsonRes(
           {
@@ -649,15 +685,25 @@ export class IncubatorHub extends DurableObject<Env> {
     if (msgType === 'telemetry') {
       const state = normalizeTelemetry(msg);
       this.latestState = state;
-      const writes: Promise<unknown>[] = [
-        this.ctx.storage.put('latest', state),
-        this.ctx.storage.put('lastDeviceSeenMs', nowMs),
-      ];
       if (msg.diag && typeof msg.diag === 'object') {
         this.lastDiag = msg.diag as Record<string, unknown>;
-        writes.push(this.ctx.storage.put('lastDiag', this.lastDiag));
       }
-      await Promise.all(writes);
+      // Persist to DO storage at most once every 5 min (cuts writes ~130x to stay far under free-tier daily quota!)
+      if (nowMs - this.lastPersistTelemetryMs >= 300_000) {
+        this.lastPersistTelemetryMs = nowMs;
+        try {
+          const writes: Promise<unknown>[] = [
+            this.safePut('latest', state),
+            this.safePut('lastDeviceSeenMs', nowMs),
+          ];
+          if (this.lastDiag) {
+            writes.push(this.safePut('lastDiag', this.lastDiag));
+          }
+          await Promise.all(writes);
+        } catch {
+          // Keep serving live in-memory WebSocket updates even if storage quota is temporarily hit
+        }
+      }
 
       this.broadcastClients({
         type: 'telemetry',
@@ -717,9 +763,9 @@ export class IncubatorHub extends DurableObject<Env> {
       this.lastWifiScan = nets;
       this.lastWifiScanMs = nowMs;
       await Promise.all([
-        this.ctx.storage.put('lastWifiScan', nets),
-        this.ctx.storage.put('lastWifiScanMs', nowMs),
-        this.ctx.storage.put('lastDeviceSeenMs', nowMs),
+        this.safePut('lastWifiScan', nets),
+        this.safePut('lastWifiScanMs', nowMs),
+        this.safePut('lastDeviceSeenMs', nowMs),
       ]);
       this.broadcastClients({
         type: 'wifi_scan',
@@ -735,8 +781,8 @@ export class IncubatorHub extends DurableObject<Env> {
       const cfg = sanitizeDeviceConfig(msg.cfg as Record<string, unknown>, this.latestCfg ?? undefined);
       this.latestCfg = cfg;
       await Promise.all([
-        this.ctx.storage.put('latestCfg', cfg),
-        this.ctx.storage.put('lastDeviceSeenMs', nowMs),
+        this.safePut('latestCfg', cfg),
+        this.safePut('lastDeviceSeenMs', nowMs),
       ]);
       this.broadcastClients({
         type: 'cfg',
@@ -752,20 +798,20 @@ export class IncubatorHub extends DurableObject<Env> {
       if (this.pendingCmd && ackId >= this.pendingCmd.id) {
         this.pendingCmd = null;
         await Promise.all([
-          this.ctx.storage.delete('pendingCmd'),
-          this.ctx.storage.delete('pendingWifiPass'),
+          this.safeDel('pendingCmd'),
+          this.safeDel('pendingWifiPass'),
         ]);
       }
       let state: TelemetryState | null = this.latestState;
-      const writes: Promise<unknown>[] = [this.ctx.storage.put('lastDeviceSeenMs', nowMs)];
+      const writes: Promise<unknown>[] = [this.safePut('lastDeviceSeenMs', nowMs)];
       if (msg.state && typeof msg.state === 'object') {
         state = normalizeTelemetry(msg.state as Record<string, unknown>);
         this.latestState = state;
-        writes.push(this.ctx.storage.put('latest', state));
+        writes.push(this.safePut('latest', state));
       }
       if (msg.cfg && typeof msg.cfg === 'object') {
         this.latestCfg = sanitizeDeviceConfig(msg.cfg as Record<string, unknown>, this.latestCfg ?? undefined);
-        writes.push(this.ctx.storage.put('latestCfg', this.latestCfg));
+        writes.push(this.safePut('latestCfg', this.latestCfg));
       }
       await Promise.all(writes);
 
