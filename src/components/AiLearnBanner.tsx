@@ -8,6 +8,37 @@ interface AiLearnBannerProps {
   onStop: () => void;
 }
 
+export function getLearnEtaLabel(deviceCfg: DeviceTuningConfig | null): string | null {
+  const lrnSt = deviceCfg?.lrn_st ?? 0;
+  const isAiLoop = lrnSt === 6;
+  if (!((lrnSt >= 1 && lrnSt <= 3) || isAiLoop)) return null;
+
+  const pct = Math.max(0, Math.min(99, deviceCfg?.lrn_pct ?? 0));
+  const mx = deviceCfg?.lrn_mx ?? 8;
+  const perEpochMin = 23; // ~3m settle + 20m eval
+  const phaseBTotalMin = (mx + 1) * perEpochMin;
+
+  let remMin = 0;
+  if (lrnSt === 1) {
+    remMin = ((15 - Math.min(15, pct)) / 15) * 35 + 35 + 45 + phaseBTotalMin;
+  } else if (lrnSt === 2) {
+    remMin = ((30 - Math.min(30, pct)) / 15) * 35 + 45 + phaseBTotalMin;
+  } else if (lrnSt === 3) {
+    remMin = ((45 - Math.min(45, pct)) / 15) * 45 + phaseBTotalMin;
+  } else {
+    const frac = Math.min(1, Math.max(0, (pct - 45) / 54));
+    remMin = (1 - frac) * phaseBTotalMin;
+  }
+
+  const mins = Math.max(1, Math.ceil(remMin));
+  if (mins >= 60) {
+    const h = Math.floor(mins / 60);
+    const m = mins % 60;
+    return m > 0 ? `เหลือ ~${h} ชม. ${m} นาที (อาจจบไวขึ้น)` : `เหลือ ~${h} ชม. (อาจจบไวขึ้น)`;
+  }
+  return `เหลือ ~${mins} นาที`;
+}
+
 export function AiLearnBanner({ deviceCfg, disabled, onStop }: AiLearnBannerProps) {
   const lrnSt = deviceCfg?.lrn_st ?? 0;
   const isAiLoop = lrnSt === 6;
@@ -23,6 +54,7 @@ export function AiLearnBanner({ deviceCfg, disabled, onStop }: AiLearnBannerProp
   const lrnImp = deviceCfg?.lrn_imp ?? 0;
   const lrnRes = deviceCfg?.lrn_res ?? 0;
   const lrnStl = deviceCfg?.lrn_stl === 1;
+  const etaLabel = getLearnEtaLabel(deviceCfg);
 
   const resText =
     lrnRes === 1 ? 'ใช้ค่าใหม่ (ดีขึ้น)' : lrnRes === 2 ? 'ย้อนกลับค่าเดิม' : 'วัดฐานเดิม';
@@ -90,9 +122,12 @@ export function AiLearnBanner({ deviceCfg, disabled, onStop }: AiLearnBannerProp
             style={{ width: `${Math.max(2, lrnPct)}%` }}
           />
         </div>
-        <div className="flex justify-between font-mono text-[11px] text-[#94A3B8]">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 font-mono text-[11px] text-[#94A3B8]">
           <span>32°→20°→12°C → AI Train/Test ({lrnMx} รอบ)</span>
-          <span className="font-bold text-[#F8FAFC] tabular-nums">{lrnPct}%</span>
+          <span className="flex items-center gap-2 tabular-nums">
+            {etaLabel && <span className="text-[#FDE68A]">{etaLabel}</span>}
+            <span className="font-bold text-[#F8FAFC]">{lrnPct}%</span>
+          </span>
         </div>
       </div>
 

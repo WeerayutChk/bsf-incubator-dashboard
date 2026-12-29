@@ -23,6 +23,7 @@ import {
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import { DEFAULT_DEVICE_CONFIG, type DeviceTuningConfig, type WifiScanNetwork } from '../types/telemetry';
 import { cn } from '../lib/cn';
+import { getLearnEtaLabel } from './AiLearnBanner';
 import { NumberWheelPicker } from './NumberWheelPicker';
 
 interface SettingsModalProps {
@@ -810,9 +811,14 @@ export function SettingsModal({
                         style={{ width: `${isDone ? 100 : lrnPct}%` }}
                       />
                     </div>
-                    <div className="flex justify-between font-mono text-[10px] text-[#94A3B8]">
+                    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 font-mono text-[10px] text-[#94A3B8]">
                       <span>32°→20°→12°C → AI Train/Test ({lrnMx} รอบ)</span>
-                      <span>{isDone ? '100%' : `${lrnPct}%`}</span>
+                      <span className="flex items-center gap-2 tabular-nums">
+                        {isLearning && getLearnEtaLabel(deviceCfg) && (
+                          <span className="text-[#FDE68A]">{getLearnEtaLabel(deviceCfg)}</span>
+                        )}
+                        <span className="font-bold text-[#F8FAFC]">{isDone ? '100%' : `${lrnPct}%`}</span>
+                      </span>
                     </div>
                   </div>
                 )}
