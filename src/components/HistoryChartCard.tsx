@@ -636,20 +636,20 @@ export const HistoryChartCard = memo(function HistoryChartCard({
                 <ReferenceLine
                   yAxisId="temp"
                   y={tSet}
-                  stroke="#F59E0B"
-                  strokeOpacity={mode === 'both' ? 0.5 : 0.72}
+                  stroke="#F5E727"
+                  strokeOpacity={mode === 'both' ? 0.65 : 0.85}
                   strokeDasharray="6 4"
-                  strokeWidth={1.2}
+                  strokeWidth={1.3}
                 />
               )}
               {showH && (
                 <ReferenceLine
                   yAxisId="hum"
                   y={hSet}
-                  stroke="#06B6D4"
-                  strokeOpacity={mode === 'both' ? 0.5 : 0.72}
+                  stroke="#27F58E"
+                  strokeOpacity={mode === 'both' ? 0.65 : 0.85}
                   strokeDasharray="6 4"
-                  strokeWidth={1.2}
+                  strokeWidth={1.3}
                 />
               )}
               {showT && stats.validCount > 0 && (
@@ -766,8 +766,8 @@ export const HistoryChartCard = memo(function HistoryChartCard({
                     <AxisPillLabel
                       text={isMobile ? `SET ${tSet.toFixed(1)}°` : `SET ${tSet.toFixed(1)}°C`}
                       bg="#0F172A"
-                      fg="#FCD34D"
-                      border="#F59E0B80"
+                      fg="#F5E727"
+                      border="#F5E72799"
                       side="insideLeft"
                       compact={isMobile}
                       dy={tempSetDy}
@@ -785,8 +785,8 @@ export const HistoryChartCard = memo(function HistoryChartCard({
                     <AxisPillLabel
                       text={`SET ${Math.round(hSet)}%`}
                       bg="#0F172A"
-                      fg="#67E8F9"
-                      border="#06B6D480"
+                      fg="#27F58E"
+                      border="#27F58E99"
                       side="insideLeft"
                       compact={isMobile}
                       dy={humSetDy}
@@ -843,7 +843,7 @@ export const HistoryChartCard = memo(function HistoryChartCard({
           <>
             <span>NOW <strong className="text-[#F59E0B]">{curTemp.toFixed(1)}°C</strong></span>
             <span className="hidden text-[#475569] sm:inline">|</span>
-            <span>SET <strong>{tSet.toFixed(1)}°C</strong></span>
+            <span>SET <strong className="text-[#F5E727]">{tSet.toFixed(1)}°C</strong></span>
             <span className="hidden text-[#475569] sm:inline">|</span>
             <span>MIN <strong>{stats.tMin.toFixed(1)}°C</strong></span>
             <span className="hidden text-[#475569] sm:inline">|</span>
@@ -856,7 +856,7 @@ export const HistoryChartCard = memo(function HistoryChartCard({
           <>
             <span>NOW <strong className="text-[#38BDF8]">{curHum.toFixed(1)}%</strong></span>
             <span className="hidden text-[#475569] sm:inline">|</span>
-            <span>SET <strong>{Math.round(hSet)}%</strong></span>
+            <span>SET <strong className="text-[#27F58E]">{Math.round(hSet)}%</strong></span>
             <span className="hidden text-[#475569] sm:inline">|</span>
             <span>MIN <strong>{stats.hMin.toFixed(1)}%</strong></span>
             <span className="hidden text-[#475569] sm:inline">|</span>
