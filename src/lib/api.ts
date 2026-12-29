@@ -256,11 +256,12 @@ export async function sendRemoteCommand(
         cmd,
       }),
     });
-  } catch {
+  } catch (err) {
+    const detail = err instanceof Error && err.message ? ` (${err.message})` : '';
     throw new TelemetryFetchError(
       viaRealtime
-        ? 'ไม่สามารถส่งคำสั่งไปยัง Cloudflare Realtime Hub ได้'
-        : 'ไม่สามารถส่งคำสั่งได้ (ตรวจสอบอินเทอร์เน็ตหรือ Cloudflare Proxy)',
+        ? `ไม่สามารถส่งคำสั่งไปยัง Cloudflare Realtime Hub ได้${detail}`
+        : `ไม่สามารถส่งคำสั่งได้ (ตรวจสอบอินเทอร์เน็ตหรือ Cloudflare Proxy)${detail}`,
       'NETWORK_ERROR',
     );
   }

@@ -298,6 +298,13 @@ export class IncubatorHub extends DurableObject<Env> {
       if (pending.type === 'set_wifi') {
         const pass = (await this.ctx.storage.get<string>('pendingWifiPass')) ?? '';
         outboundCmd = { ...pending, pass };
+      } else if (pending.type === 'set_cfg' && pending.cfg) {
+        // Strip read-only lrn_* telemetry fields so WS command frame stays compact for ESP32-S3
+        const compactCfg: Record<string, unknown> = {};
+        for (const [k, v] of Object.entries(pending.cfg)) {
+          if (!k.startsWith('lrn_') && v !== undefined) compactCfg[k] = v;
+        }
+        outboundCmd = { ...pending, cfg: compactCfg };
       }
       ws.send(JSON.stringify({ type: 'cmd', cmd: outboundCmd }));
       return true;
