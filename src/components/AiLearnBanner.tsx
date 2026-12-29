@@ -113,7 +113,7 @@ export function AiLearnBanner({ deviceCfg, disabled, onStop }: AiLearnBannerProp
       </div>
 
       <div className="space-y-1">
-        <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#0B1120]">
+        <div className="relative h-5 w-full overflow-hidden rounded-full border border-[#334155]/70 bg-[#0B1120]">
           <div
             className={cn(
               'h-full rounded-full transition-all duration-500',
@@ -121,6 +121,9 @@ export function AiLearnBanner({ deviceCfg, disabled, onStop }: AiLearnBannerProp
             )}
             style={{ width: `${Math.max(2, lrnPct)}%` }}
           />
+          <span className="pointer-events-none absolute inset-0 flex items-center justify-center font-mono text-[11px] font-extrabold text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)] tabular-nums">
+            {lrnPct}%
+          </span>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 font-mono text-[11px] text-[#94A3B8]">
           <span>32°→20°→12°C → AI Train/Test ({lrnMx} รอบ)</span>

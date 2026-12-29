@@ -802,14 +802,17 @@ export function SettingsModal({
 
                 {(isLearning || isDone || lrnPct > 0) && (
                   <div className="space-y-1">
-                    <div className="h-2 w-full overflow-hidden rounded-full bg-[#0B1120]">
+                    <div className="relative h-4 w-full overflow-hidden rounded-full border border-[#334155]/70 bg-[#0B1120]">
                       <div
                         className={cn(
                           'h-full rounded-full transition-all duration-300',
                           isDone ? 'bg-[#10B981]' : isAiLoop ? 'bg-[#8B5CF6]' : 'bg-[#38BDF8]',
                         )}
-                        style={{ width: `${isDone ? 100 : lrnPct}%` }}
+                        style={{ width: `${isDone ? 100 : Math.max(2, lrnPct)}%` }}
                       />
+                      <span className="pointer-events-none absolute inset-0 flex items-center justify-center font-mono text-[10px] font-extrabold text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)] tabular-nums">
+                        {isDone ? '100%' : `${lrnPct}%`}
+                      </span>
                     </div>
                     <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 font-mono text-[10px] text-[#94A3B8]">
                       <span>32°→20°→12°C → AI Train/Test ({lrnMx} รอบ)</span>
