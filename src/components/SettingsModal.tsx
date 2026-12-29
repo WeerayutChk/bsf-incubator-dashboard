@@ -702,31 +702,47 @@ export function SettingsModal({
             const lrnPct = Math.max(0, Math.min(100, Math.round(deviceCfg?.lrn_pct ?? 0)));
             const lrnOk = deviceCfg?.lrn_ok === 1;
             const lrnObs = deviceCfg?.lrn_obs ?? 0;
-            const isLearning = lrnSt >= 1 && lrnSt <= 3;
+            const lrnEp = deviceCfg?.lrn_ep ?? 0;
+            const lrnMx = deviceCfg?.lrn_mx ?? 8;
+            const lrnBst = deviceCfg?.lrn_bst ?? 0;
+            const lrnCur = deviceCfg?.lrn_cur ?? 0;
+            const lrnTsw = deviceCfg?.lrn_tsw ?? 0;
+            const lrnHsw = deviceCfg?.lrn_hsw ?? 0;
+            const lrnImp = deviceCfg?.lrn_imp ?? 0;
+            const lrnRes = deviceCfg?.lrn_res ?? 0;
+            const lrnStl = deviceCfg?.lrn_stl === 1;
+            const isAiLoop = lrnSt === 6;
+            const isLearning = (lrnSt >= 1 && lrnSt <= 3) || isAiLoop;
             const isDone = lrnSt === 4;
+            const resText =
+              lrnRes === 1 ? 'ใช้ค่าใหม่ (ดีขึ้น)' : lrnRes === 2 ? 'ย้อนกลับค่าเดิม' : 'วัดฐานเดิม';
             const stageLabel =
               lrnSt === 1
-                ? `ช่วง 1/3 · 32°C (${lrnObs}/2 รอบ)`
+                ? `Phase A 1/3 · 32°C (${lrnObs}/2 รอบ)`
                 : lrnSt === 2
-                  ? `ช่วง 2/3 · 20°C (${lrnObs}/2 รอบ)`
+                  ? `Phase A 2/3 · 20°C (${lrnObs}/2 รอบ)`
                   : lrnSt === 3
-                    ? `ช่วง 3/3 · 12°C (${lrnObs}/2 รอบ)`
-                    : isDone
-                      ? 'เสร็จสิ้น ✓ บันทึกสัมประสิทธิ์แล้ว'
-                      : lrnSt === 5
-                        ? 'ยกเลิกแล้ว — คืนค่าตั้งเดิม'
-                        : lrnOk
-                          ? 'ปรับเทียบแล้ว (พร้อมใช้งาน)'
-                          : 'ยังไม่เคยปรับเทียบอัตโนมัติ';
+                    ? `Phase A 3/3 · 12°C (${lrnObs}/2 รอบ)`
+                    : isAiLoop
+                      ? `AI ${lrnStl ? 'Settling' : 'Evaluating'} · รอบ ${lrnEp}/${lrnMx} (${resText})`
+                      : isDone
+                        ? `เสถียรสูงสุดแล้ว ✓${lrnBst > 0 ? ` Best ${lrnBst.toFixed(1)}%` : ''}`
+                        : lrnSt === 5
+                          ? 'ยกเลิกแล้ว — คืนค่าตั้งเดิมและค่าที่ดีที่สุด'
+                          : lrnOk
+                            ? `พร้อมใช้งาน${lrnBst > 0 ? ` (Best ${lrnBst.toFixed(1)}%)` : ''}`
+                            : 'ยังไม่เคยเทรนปรับจูนอัตโนมัติ';
             return (
               <div
                 className={cn(
                   'space-y-2.5 rounded-xl border p-3.5',
-                  isLearning
-                    ? 'border-[#0284C7]/60 bg-[#0284C7]/10'
-                    : isDone || lrnOk
-                      ? 'border-[#10B981]/50 bg-[#10B981]/10'
-                      : 'border-[#334155] bg-[#1E293B]/50',
+                  isAiLoop
+                    ? 'border-[#8B5CF6]/60 bg-[#8B5CF6]/10'
+                    : isLearning
+                      ? 'border-[#0284C7]/60 bg-[#0284C7]/10'
+                      : isDone || lrnOk
+                        ? 'border-[#10B981]/50 bg-[#10B981]/10'
+                        : 'border-[#334155] bg-[#1E293B]/50',
                 )}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -734,16 +750,18 @@ export function SettingsModal({
                     <RefreshCw
                       className={cn(
                         'size-4 shrink-0',
-                        isLearning
-                          ? 'animate-spin text-[#38BDF8]'
-                          : isDone || lrnOk
-                            ? 'text-[#34D399]'
-                            : 'text-[#2DD4BF]',
+                        isAiLoop
+                          ? 'animate-spin text-[#C4B5FD]'
+                          : isLearning
+                            ? 'animate-spin text-[#38BDF8]'
+                            : isDone || lrnOk
+                              ? 'text-[#34D399]'
+                              : 'text-[#2DD4BF]',
                       )}
                     />
                     <div className="min-w-0">
                       <p className="text-xs font-extrabold text-[#F8FAFC]">
-                        Learning Adjust: Temp / Humid
+                        AI Learning Adjust: Temp / Humid
                       </p>
                       <p className="text-[11px] text-[#CBD5E1]">{stageLabel}</p>
                     </div>
@@ -759,7 +777,7 @@ export function SettingsModal({
                         : 'bg-[#0F766E] text-white hover:bg-[#115E59]',
                     )}
                   >
-                    {isLearning ? 'หยุด & คืนค่า' : isDone ? 'เรียนรู้ใหม่' : 'เริ่ม Learning'}
+                    {isLearning ? 'หยุด & คืนค่าที่ดีสุด' : isDone ? 'เทรนใหม่' : 'เริ่ม AI Auto-Tune'}
                   </button>
                 </div>
 
@@ -769,33 +787,60 @@ export function SettingsModal({
                       <div
                         className={cn(
                           'h-full rounded-full transition-all duration-300',
-                          isDone ? 'bg-[#10B981]' : 'bg-[#38BDF8]',
+                          isDone ? 'bg-[#10B981]' : isAiLoop ? 'bg-[#8B5CF6]' : 'bg-[#38BDF8]',
                         )}
                         style={{ width: `${isDone ? 100 : lrnPct}%` }}
                       />
                     </div>
                     <div className="flex justify-between font-mono text-[10px] text-[#94A3B8]">
-                      <span>32°C → 20°C → 12°C</span>
+                      <span>32°→20°→12°C → AI Train/Test ({lrnMx} รอบ)</span>
                       <span>{isDone ? '100%' : `${lrnPct}%`}</span>
                     </div>
                   </div>
                 )}
 
-                {deviceCfg?.lrn_hk !== undefined && (
+                {(lrnBst > 0 || lrnCur > 0) && (
                   <div className="grid grid-cols-3 gap-1.5 rounded-lg border border-[#334155]/70 bg-[#0B1120]/70 px-2.5 py-1.5 text-center font-mono text-[10px] text-[#CBD5E1]">
                     <div>
-                      <span className="text-[#64748B]">Heat K </span>
+                      <span className="text-[#64748B]">Best </span>
+                      <strong className="text-[#34D399]">{lrnBst > 0 ? `${lrnBst.toFixed(1)}%` : '--'}</strong>
+                    </div>
+                    <div>
+                      <span className="text-[#64748B]">Last </span>
+                      <strong className="text-[#C4B5FD]">{lrnCur > 0 ? `${lrnCur.toFixed(1)}%` : '--'}</strong>
+                    </div>
+                    <div>
+                      <span className="text-[#64748B]">ดีขึ้น </span>
+                      <strong className="text-[#FBBF24]">{lrnImp} ครั้ง</strong>
+                    </div>
+                  </div>
+                )}
+
+                {deviceCfg?.lrn_hk !== undefined && (
+                  <div className="grid grid-cols-4 gap-1 rounded-lg border border-[#334155]/70 bg-[#0B1120]/70 px-2 py-1.5 text-center font-mono text-[10px] text-[#CBD5E1]">
+                    <div>
+                      <span className="text-[#64748B]">HK </span>
                       <strong className="text-[#FBBF24]">{deviceCfg.lrn_hk.toFixed(2)}</strong>
                     </div>
                     <div>
-                      <span className="text-[#64748B]">Cool K </span>
+                      <span className="text-[#64748B]">CK </span>
                       <strong className="text-[#38BDF8]">{(deviceCfg.lrn_ck ?? 0).toFixed(2)}</strong>
+                    </div>
+                    <div>
+                      <span className="text-[#64748B]">CS </span>
+                      <strong className="text-[#A78BFA]">{(deviceCfg.lrn_cs ?? 0.45).toFixed(2)}</strong>
                     </div>
                     <div>
                       <span className="text-[#64748B]">Hum </span>
                       <strong className="text-[#2DD4BF]">{(deviceCfg.lrn_hr ?? 0).toFixed(1)}</strong>
                     </div>
                   </div>
+                )}
+
+                {lrnBst > 0 && (lrnTsw > 0 || lrnHsw > 0) && (
+                  <p className="text-center font-mono text-[10px] text-[#94A3B8]">
+                    Best Swing: T {lrnTsw.toFixed(2)}°C | H {lrnHsw.toFixed(1)}%RH
+                  </p>
                 )}
               </div>
             );

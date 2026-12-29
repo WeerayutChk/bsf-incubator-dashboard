@@ -70,15 +70,25 @@ export interface DeviceTuningConfig {
   en_cool: number;
   en_hum: number;
   en_exh: number;
-  lrn_st?: number;  // 0=IDLE, 1=STG1(32C), 2=STG2(20C), 3=STG3(12C), 4=DONE, 5=CANCEL
+  lrn_st?: number;  // 0=IDLE, 1..3=Phase A(32C->20C->12C), 6=AI TRAIN/EVAL, 4=CONVERGED, 5=CANCEL
   lrn_pct?: number; // 0..100
-  lrn_obs?: number; // observed cycles in current stage
+  lrn_obs?: number; // observed cycles in Phase A
   lrn_ok?: number;  // 1=calibrated coefficients saved in NVS
   lrn_hk?: number;  // heat coast lead gain
   lrn_ck?: number;  // cool pull coast lead gain
+  lrn_cs?: number;  // cool steady-state lead gain
   lrn_hr?: number;  // hum %RH/min per nozzle
   lrn_c1?: number;  // cool band 1 (12-18C)
   lrn_c2?: number;  // cool band 2 (18-25C)
+  lrn_ep?: number;  // current AI epoch
+  lrn_mx?: number;  // max AI epochs
+  lrn_bst?: number; // best % swing score (lower = better)
+  lrn_cur?: number; // last eval % swing score
+  lrn_tsw?: number; // best peak-to-peak Temp swing (C)
+  lrn_hsw?: number; // best peak-to-peak Hum swing (%RH)
+  lrn_imp?: number; // accepted improvements count
+  lrn_res?: number; // 0=none, 1=ACCEPTED, 2=REVERTED
+  lrn_stl?: number; // 1=settling before eval window
 }
 
 export const DEFAULT_DEVICE_CONFIG: DeviceTuningConfig = {

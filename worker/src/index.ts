@@ -61,6 +61,16 @@ export interface DeviceConfig {
   lrn_hr?: number;
   lrn_c1?: number;
   lrn_c2?: number;
+  lrn_ep?: number;
+  lrn_mx?: number;
+  lrn_bst?: number;
+  lrn_cur?: number;
+  lrn_tsw?: number;
+  lrn_hsw?: number;
+  lrn_imp?: number;
+  lrn_res?: number;
+  lrn_stl?: number;
+  lrn_cs?: number;
 }
 
 export interface WifiScanNet {
@@ -146,6 +156,16 @@ function sanitizeDeviceConfig(raw: Record<string, unknown>, base?: Partial<Devic
     lrn_hr: raw.lrn_hr !== undefined ? Number(raw.lrn_hr) : base?.lrn_hr,
     lrn_c1: raw.lrn_c1 !== undefined ? Number(raw.lrn_c1) : base?.lrn_c1,
     lrn_c2: raw.lrn_c2 !== undefined ? Number(raw.lrn_c2) : base?.lrn_c2,
+    lrn_ep: raw.lrn_ep !== undefined ? Number(raw.lrn_ep) : base?.lrn_ep,
+    lrn_mx: raw.lrn_mx !== undefined ? Number(raw.lrn_mx) : base?.lrn_mx,
+    lrn_bst: raw.lrn_bst !== undefined ? Number(raw.lrn_bst) : base?.lrn_bst,
+    lrn_cur: raw.lrn_cur !== undefined ? Number(raw.lrn_cur) : base?.lrn_cur,
+    lrn_tsw: raw.lrn_tsw !== undefined ? Number(raw.lrn_tsw) : base?.lrn_tsw,
+    lrn_hsw: raw.lrn_hsw !== undefined ? Number(raw.lrn_hsw) : base?.lrn_hsw,
+    lrn_imp: raw.lrn_imp !== undefined ? Number(raw.lrn_imp) : base?.lrn_imp,
+    lrn_res: raw.lrn_res !== undefined ? Number(raw.lrn_res) : base?.lrn_res,
+    lrn_stl: raw.lrn_stl !== undefined ? Number(raw.lrn_stl) : base?.lrn_stl,
+    lrn_cs: raw.lrn_cs !== undefined ? Number(raw.lrn_cs) : base?.lrn_cs,
   };
 }
 
