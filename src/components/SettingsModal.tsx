@@ -299,6 +299,9 @@ export function SettingsModal({
       en_cool: draft.en_cool === 0 ? 0 : 1,
       en_hum: draft.en_hum === 0 ? 0 : 1,
       en_exh: draft.en_exh === 0 ? 0 : 1,
+      am_en: draft.am_en === 0 ? 0 : 1,
+      am_int: Math.round(cl(draft.am_int ?? 60, 10, 240)),
+      am_dur: Math.round(cl(draft.am_dur ?? 3, 1, 15)),
     });
   };
 
@@ -560,6 +563,85 @@ export function SettingsModal({
                 );
               })}
             </div>
+          </div>
+
+          {/* Anti-Mold Idle Ventilation Card (active while PAUSED) */}
+          <div className="space-y-2.5 rounded-xl border border-[#0D9488]/40 bg-[#0D9488]/10 p-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2">
+                <Fan className={cn('size-4 shrink-0', draft.am_en !== 0 ? 'text-[#2DD4BF]' : 'text-[#64748B]')} />
+                <div className="min-w-0">
+                  <p className="text-xs font-extrabold text-[#F8FAFC]">โหมดป้องกันเชื้อรา (Anti-Mold)</p>
+                  <p className="text-[10px] text-[#94A3B8]">ดูดอากาศอัตโนมัติเป็นรอบ ๆ ช่วงที่ไม่ได้ใช้งาน (PAUSED)</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={draft.am_en !== 0}
+                onClick={() => {
+                  setDraft((prev) => ({ ...prev, am_en: prev.am_en === 0 ? 1 : 0 }));
+                  setIsDirty(true);
+                }}
+                className={cn(
+                  'relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors',
+                  draft.am_en !== 0 ? 'bg-[#0D9488]' : 'bg-[#334155]',
+                )}
+              >
+                <span
+                  className={cn(
+                    'inline-block size-3.5 rounded-full bg-white shadow transition-transform',
+                    draft.am_en !== 0 ? 'translate-x-[18px]' : 'translate-x-[3px]',
+                  )}
+                />
+              </button>
+            </div>
+
+            {draft.am_en !== 0 && (
+              <>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <label className="space-y-1">
+                    <span className="text-[10px] font-bold text-[#CBD5E1]">ทุกกี่นาที (10–240)</span>
+                    <input
+                      type="number"
+                      min={10}
+                      max={240}
+                      step={5}
+                      value={draft.am_int ?? 60}
+                      onChange={(e) => {
+                        const v = Number(e.target.value);
+                        if (Number.isFinite(v)) {
+                          setDraft((prev) => ({ ...prev, am_int: v }));
+                          setIsDirty(true);
+                        }
+                      }}
+                      className="h-9 w-full rounded-lg border border-[#334155] bg-[#0B1120] px-2.5 text-center font-mono text-sm font-bold text-[#2DD4BF] outline-none focus:border-[#0D9488]"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-[10px] font-bold text-[#CBD5E1]">ดูดนานกี่นาที (1–15)</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={15}
+                      step={1}
+                      value={draft.am_dur ?? 3}
+                      onChange={(e) => {
+                        const v = Number(e.target.value);
+                        if (Number.isFinite(v)) {
+                          setDraft((prev) => ({ ...prev, am_dur: v }));
+                          setIsDirty(true);
+                        }
+                      }}
+                      className="h-9 w-full rounded-lg border border-[#334155] bg-[#0B1120] px-2.5 text-center font-mono text-sm font-bold text-[#2DD4BF] outline-none focus:border-[#0D9488]"
+                    />
+                  </label>
+                </div>
+                <p className="text-[10px] leading-relaxed text-[#99F6E4]/85">
+                  หากความชื้น ≥ 75%RH จะเพิ่มความถี่เป็นทุก ≤30 นาที (อย่างน้อย 5 นาที/รอบ) อัตโนมัติ
+                </p>
+              </>
+            )}
           </div>
 
           {/* Collapsible Remote Wi-Fi Change Section */}

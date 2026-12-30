@@ -818,17 +818,31 @@ export default function App() {
             strokeColor={hColors.stroke}
             valueColor={hColors.text}
             hoverBorderColor="#06B6D4"
-            badgeLabel={exhaustOn ? 'EXHAUST: ON' : humidOn ? 'HUMID: ON' : 'HUMID: OFF'}
+            badgeLabel={
+              exhaustOn
+                ? (latest?.st === 'PAUSED' && deviceCfg?.am_en !== 0 ? 'EXH: ANTI-MOLD' : 'EXHAUST: ON')
+                : humidOn
+                  ? 'HUMID: ON'
+                  : 'HUMID: OFF'
+            }
             badgeSubLabel={
               exhaustOn
-                ? 'กำลังดูดอากาศลดความชื้น'
+                ? (latest?.st === 'PAUSED' && deviceCfg?.am_en !== 0
+                    ? 'ระบายอากาศป้องกันเชื้อรา (PAUSED)'
+                    : 'กำลังดูดอากาศลดความชื้น')
                 : humidOn
                   ? 'กำลังพ่นหมอก'
                   : deviceCfg?.en_hum === 0 && deviceCfg?.en_exh === 0
                     ? 'ปิดควบคุมความชื้น (AUTO)'
                     : 'ปิดพ่น/ดูด'
             }
-            badgeBg={exhaustOn ? '#7C3AED' : humidOn ? '#0891B2' : '#475569'}
+            badgeBg={
+              exhaustOn
+                ? (latest?.st === 'PAUSED' && deviceCfg?.am_en !== 0 ? '#0D9488' : '#7C3AED')
+                : humidOn
+                  ? '#0891B2'
+                  : '#475569'
+            }
             badgePulse={exhaustOn || humidOn}
             targetDisplay={`Set: ${Math.round(hSet)} % (±${Math.round(effectiveHumHys)})`}
             deltaDisplay={

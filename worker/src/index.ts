@@ -52,6 +52,9 @@ export interface DeviceConfig {
   en_cool: number;
   en_hum: number;
   en_exh: number;
+  am_en?: number;
+  am_int?: number;
+  am_dur?: number;
   lrn_st?: number;
   lrn_pct?: number;
   lrn_obs?: number;
@@ -147,6 +150,9 @@ function sanitizeDeviceConfig(raw: Record<string, unknown>, base?: Partial<Devic
     en_cool: toBit(raw.en_cool, d.en_cool),
     en_hum: toBit(raw.en_hum, d.en_hum),
     en_exh: toBit(raw.en_exh, d.en_exh),
+    am_en: raw.am_en !== undefined ? toBit(raw.am_en, 1) : (base?.am_en ?? 1),
+    am_int: raw.am_int !== undefined ? Math.round(clampNum(raw.am_int, 60, 10, 240)) : (base?.am_int ?? 60),
+    am_dur: raw.am_dur !== undefined ? Math.round(clampNum(raw.am_dur, 3, 1, 15)) : (base?.am_dur ?? 3),
     lrn_st: raw.lrn_st !== undefined ? Number(raw.lrn_st) : base?.lrn_st,
     lrn_pct: raw.lrn_pct !== undefined ? Number(raw.lrn_pct) : base?.lrn_pct,
     lrn_obs: raw.lrn_obs !== undefined ? Number(raw.lrn_obs) : base?.lrn_obs,

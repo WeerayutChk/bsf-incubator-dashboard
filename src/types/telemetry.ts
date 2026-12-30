@@ -70,6 +70,9 @@ export interface DeviceTuningConfig {
   en_cool: number;
   en_hum: number;
   en_exh: number;
+  am_en?: number;  // Anti-Mold idle ventilation while PAUSED (1 = enabled)
+  am_int?: number; // minutes between vents (10..240)
+  am_dur?: number; // vent duration in minutes (1..15)
   lrn_st?: number;  // 0=IDLE, 1..3=Phase A(32C->20C->12C), 6=AI TRAIN/EVAL, 4=CONVERGED, 5=CANCEL
   lrn_pct?: number; // 0..100
   lrn_obs?: number; // observed cycles in Phase A
@@ -113,6 +116,9 @@ export const DEFAULT_DEVICE_CONFIG: DeviceTuningConfig = {
   en_cool: 1,
   en_hum: 1,
   en_exh: 1,
+  am_en: 1,
+  am_int: 60,
+  am_dur: 3,
 };
 
 export interface OtaReleaseInfo {
